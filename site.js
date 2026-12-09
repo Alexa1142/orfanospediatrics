@@ -405,7 +405,7 @@ ${v.showLang && html`
 </button>
 <div aria-hidden="true" style="position: absolute; inset: 0; background: #C8DA2E; pointer-events: none; animation: fo .7s .3s cubic-bezier(.4,0,.2,1) forwards"></div>
 <div class="langcard" style="position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); pointer-events: none"><div style="animation: fade .8s .7s cubic-bezier(.22,1,.36,1) both">
-<div style="background: #FFFFFF; border-radius: 28px; padding: 22px 26px; box-shadow: 0 30px 70px rgba(11,22,51,.35); text-align: center"><img src="assets/orfanos-logo.png" alt="Athanasi Orfanos, M.D. Pediatrics" style="width: 180px; height: auto; display: block" /><div style="margin-top: 10px; font-size: 13px; font-weight: 600; color: #4A5468">Choose your language · Elija su idioma</div></div></div>
+<div style="background: #FFFFFF; border-radius: 28px; padding: 22px 26px; box-shadow: 0 30px 70px rgba(11,22,51,.35); text-align: center"><img src="orfanos-logo.png" alt="Athanasi Orfanos, M.D. Pediatrics" style="width: 180px; height: auto; display: block" /><div style="margin-top: 10px; font-size: 13px; font-weight: 600; color: #4A5468">Choose your language · Elija su idioma</div></div></div>
 </div>
 </div>
 </div>
