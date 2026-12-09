@@ -52,7 +52,16 @@ const ES = {
   'Text size': 'Tamaño del texto', 'Standard': 'Normal', 'Large': 'Grande', 'Largest': 'Más grande', 'Simple mode': 'Modo simple', 'Shows fewer words on each screen.': 'Muestra menos texto en cada pantalla.', 'On': 'Activado', 'Off': 'Desactivado', 'Done': 'Listo',
   'Are you still there?': '¿Sigue ahí?', 'To protect your privacy, this screen will clear in': 'Para proteger su privacidad, esta pantalla se borrará en', 'I’m still here': 'Sigo aquí', 'Clear screen now': 'Borrar pantalla ahora',
   'Something went wrong. Please try again or ask the front desk.': 'Algo salió mal. Inténtelo de nuevo o pregunte en recepción.',
-  'Touch to check in': 'Toque para registrarse', 'Use numbers only.': 'Use solo números.'
+  'Touch to check in': 'Toque para registrarse', 'Use numbers only.': 'Use solo números.',
+  'Want text updates?': '¿Quiere recibir mensajes de texto?', 'We’ll text you when it’s almost your turn, so you can relax.': 'Le avisaremos por mensaje cuando ya casi sea su turno, para que pueda relajarse.',
+  'We’ll text': 'Enviaremos mensajes al', 'Use a different number': 'Usar otro número', 'Mobile number for texts': 'Celular para mensajes',
+  'We’ll wait in our car. Text us when it’s our turn.': 'Esperaremos en el carro. Avísenos cuando sea nuestro turno.',
+  'Yes, text me updates': 'Sí, envíenme mensajes', 'No thanks': 'No, gracias',
+  'By tapping “Yes”, you agree to receive automated text messages from Orfanos Pediatrics about today’s visit (check-in, place in line, room ready, delays). Message frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. Consent is not required to receive care. Terms: orfanos site › SMS Terms.': 'Al tocar “Sí”, acepta recibir mensajes de texto automáticos de Orfanos Pediatrics sobre la visita de hoy (registro, lugar en la fila, cuarto listo, retrasos). La frecuencia varía. Pueden aplicar tarifas de mensajes y datos. Responda STOP para cancelar, HELP para ayuda. No es necesario aceptar para recibir atención. Términos: sitio de Orfanos › Términos de SMS.',
+  'We’ll text updates to': 'Enviaremos actualizaciones al',
+  'Text me about this request': 'Envíenme mensajes sobre esta solicitud',
+  'Automated texts from Orfanos Pediatrics about this walk-in request. Msg & data rates may apply. Reply STOP to opt out. Optional.': 'Mensajes automáticos de Orfanos Pediatrics sobre esta solicitud. Pueden aplicar tarifas de mensajes y datos. Responda STOP para cancelar. Opcional.',
+  'We’ll text you at the number you gave us.': 'Le enviaremos un mensaje al número que nos dio.'
 };
 
 // ───────────── tiny helpers ─────────────
@@ -101,7 +110,7 @@ class Kiosk extends Component {
   endSession(reason) {
     const map = { timeout: 'Session cleared after inactivity', done: 'Session cleared after completion', patient: 'Session cleared by patient' };
     if (reason && map[reason]) api.kioskEvent(this.state.clinic, map[reason]);
-    this.setState(Object.assign(this.fresh(), { fails: this.state.fails, lockUntil: this.state.lockUntil, introKey: this.state.introKey + 1 }));
+    this.setState(Object.assign(this.fresh(), { useAlt: false, smsLast4: '', walkSms: false,  fails: this.state.fails, lockUntil: this.state.lockUntil, introKey: this.state.introKey + 1 }));
     this.last = Date.now();
   }
   go(screen, extra) { this.last = Date.now(); this.setState(Object.assign({ screen, err: '', busy: false, doneAt: ['done', 'already', 'wDone'].includes(screen) ? Date.now() : 0 }, extra || {})); }
@@ -171,14 +180,23 @@ class Kiosk extends Component {
     const s = this.state; this.setState({ busy: true });
     try {
       const r = await api.kioskCheckIn(s.cur.id, s.auth.last, s.auth.dob, !!s.d.ack);
-      this.go(r === 'ALREADY' ? 'already' : 'done', { d: {} });
+      this.go(r === 'ALREADY' ? 'already' : 'sms', { d: {}, smsLast4: '' });
     } catch (x) { this.setState({ busy: false, err: 'Something went wrong. Please try again or ask the front desk.' }); }
   }
   async sendWalkin() {
     const s = this.state; this.setState({ busy: true });
     try {
-      await api.kioskWalkin({ location_id: s.clinic, child_first: s.d.wf.trim(), child_last: s.d.wl.trim(), phone: s.d.wp.trim(), returning: s.d.wret === 'yes', preferred_language: s.lang, npp_ack: true });
-      this.go('wDone', { d: {} });
+      await api.kioskWalkin({ location_id: s.clinic, child_first: s.d.wf.trim(), child_last: s.d.wl.trim(), phone: s.d.wp.trim(), returning: s.d.wret === 'yes', preferred_language: s.lang, npp_ack: true, sms_opt_in: !!s.d.wsms });
+      this.go('wDone', { d: {}, walkSms: !!s.d.wsms });
+    } catch (x) { this.setState({ busy: false, err: 'Something went wrong. Please try again or ask the front desk.' }); }
+  }
+  async smsYes() {
+    const s = this.state, alt = (s.d.sphone || '').trim();
+    if ((s.useAlt || !s.cur.phone_last4) && alt.replace(/\D/g, '').length !== 10) { this.setState({ err: 'Please check this field.', errK: 'sphone' }); return; }
+    this.setState({ busy: true });
+    try {
+      const last4 = await api.kioskSmsOptIn(s.cur.id, s.auth.last, s.auth.dob, s.useAlt || !s.cur.phone_last4 ? alt : null, !!s.d.car, s.lang);
+      this.go('done', { d: {}, smsLast4: last4 || '' });
     } catch (x) { this.setState({ busy: false, err: 'Something went wrong. Please try again or ask the front desk.' }); }
   }
   nextSibling() {
@@ -201,7 +219,7 @@ class Kiosk extends Component {
   inner(n, m, back, body) {
     const t = this.t, pct = n && m ? Math.round(n / m * 100) : 0;
     return html`<main class="shell inner">
-      <div class="bar col"><button class="back" onClick=${() => typeof back === 'function' ? back() : this.go(back)}><${Icon} d=${I.back} size=${26} /><span>${t('Back')}</span></button><div class="wm sm"><${Mark} size=${40} /><div><b>Orfanos</b><span>PEDIATRICS</span></div></div></div>
+      <div class="bar col">${back ? html`<button class="back" onClick=${() => typeof back === 'function' ? back() : this.go(back)}><${Icon} d=${I.back} size=${26} /><span>${t('Back')}</span></button>` : html`<span></span>`}<div class="wm sm"><${Mark} size=${40} /><div><b>Orfanos</b><span>PEDIATRICS</span></div></div></div>
       ${n ? html`<div class="prog col"><div class="track" role="progressbar" aria-valuemin="1" aria-valuemax=${m} aria-valuenow=${n} aria-label=${t('Step') + ' ' + n + ' ' + t('of') + ' ' + m}><i style=${{ width: pct + '%' }}></i></div><p><span>${t('Step')} ${n} ${t('of')} ${m}</span><button class="lk" onClick=${() => this.endSession('patient')}>${t('Start over')}</button></p></div>` : null}
       <div class="body col" key=${this.state.screen}>${body}</div></main>`;
   }
@@ -294,9 +312,21 @@ class Kiosk extends Component {
       ${this.field('ecn', 'Full name')}${this.field('ecr', 'Relationship')}${this.field('ecp', 'Phone number', { type: 'tel', mode: 'tel', phone: 1, max: 14, cap: 'off' })}${this.errBox()}${this.goBtn('Save changes', () => this.saveEc(), ['ecn', 'ecr', 'ecp'], 'Saving…')}`); },
     editins: () => { const t = this.t; return this.inner(3, 4, 'review', html`<div class="iconhead"><${Icon} d=${I.shield} size=${52} /></div><h2 tabindex="-1" class="d">${t('Insurance changes')}</h2><p class="lede">${t('Please bring your insurance card to the front desk and a team member will update it with you.')}</p>${this.goBtn('Okay', () => this.go('review'))}`); },
     privacy: () => this.privacyScreen(4, 4, 'review', 'Check us in', () => this.checkIn(), 'Checking in…'),
+    sms: () => {
+      const t = this.t, s = this.state, a = s.cur, alt = s.useAlt || !a.phone_last4;
+      return this.inner(0, 0, null, html`<div class="iconhead"><${Icon} d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2M9 7h6M9 11h4" size=${50} /></div>
+        <h2 tabindex="-1" class="d">${t('Want text updates?')}</h2><p class="lede">${t('We’ll text you when it’s almost your turn, so you can relax.')}</p>
+        ${alt ? this.field('sphone', 'Mobile number for texts', { type: 'tel', mode: 'tel', phone: 1, max: 14, cap: 'off' })
+              : html`<div class="phonebox"><span>${t('We’ll text')} <b>(•••) •••-${a.phone_last4}</b></span><button class="lk" onClick=${() => this.setState({ useAlt: true })}>${t('Use a different number')}</button></div>`}
+        <label class="check"><input type="checkbox" checked=${!!s.d.car} onChange=${(e) => this.setD('car', e.target.checked)} /><span>${t('We’ll wait in our car. Text us when it’s our turn.')}</span></label>
+        ${this.errBox()}
+        <button class="go lime" disabled=${s.busy} onClick=${() => this.smsYes()}>${s.busy ? t('Saving…') : t('Yes, text me updates')}</button>
+        <button class="sec" disabled=${s.busy} onClick=${() => this.go('done', { smsLast4: '' })}>${t('No thanks')}</button>
+        <p class="consent">${t('By tapping “Yes”, you agree to receive automated text messages from Orfanos Pediatrics about today’s visit (check-in, place in line, room ready, delays). Message frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. Consent is not required to receive care. Terms: orfanos site › SMS Terms.')}</p>`);
+    },
     done: () => {
       const t = this.t, s = this.state;
-      return this.done('You’re all checked in.', html`<p class="lede">${t('Thank you')}, ${s.who}. ${t('The front desk knows you’re here.')}</p>`,
+      return this.done('You’re all checked in.', html`<p class="lede">${t('Thank you')}, ${s.who}. ${t('The front desk knows you’re here.')}</p>${s.smsLast4 ? html`<div class="smsbox">${t('We’ll text updates to')} <b>(•••) •••-${s.smsLast4}</b></div>` : null}`,
         html`<div class="okbox"><${Icon} d=${I.check} size=${30} /><span>${t('Please have a seat in the waiting area.')}</span></div>
         <div class="btnrow"><button class="go" onClick=${() => this.endSession('done')}>${t('Finish')}</button><button class="sec" onClick=${() => this.nextSibling()}>${t('Check in another child')}</button></div>`);
     },
@@ -307,8 +337,8 @@ class Kiosk extends Component {
     wInfo: () => { const t = this.t; return this.inner(2, 3, 'wFirst', html`<h2 tabindex="-1" class="d">${t('Tell us who the patient is.')}</h2><p class="lede">${t('We’ll only use this to reach you today.')}</p>
       ${this.field('wf', 'Patient’s first name')}${this.field('wl', 'Patient’s last name')}${this.field('wp', 'Parent or guardian mobile phone', { type: 'tel', mode: 'tel', phone: 1, max: 14, cap: 'off' })}${this.errBox()}
       ${this.goBtn('Continue', () => { if ((this.state.d.wp || '').replace(/\D/g, '').length !== 10) { this.setState({ err: 'Please check this field.', errK: 'wp' }); return; } this.go('wPriv'); }, ['wf', 'wl', 'wp'])}`); },
-    wPriv: () => this.privacyScreen(3, 3, 'wInfo', 'Send to front desk', () => this.sendWalkin(), 'Sending…'),
-    wDone: () => { const t = this.t; return this.done('Your request has been sent.', html`<p class="lede">${t('A team member will let you know if a provider can see the patient today. A visit is not guaranteed.')}</p><p class="note emerg">${t('If this is an emergency, please tell the front desk or call 911.')}</p>`, html`<button class="go" onClick=${() => this.endSession('done')}>${t('Finish')}</button>`); },
+    wPriv: () => this.privacyScreen(3, 3, 'wInfo', 'Send to front desk', () => this.sendWalkin(), 'Sending…', true),
+    wDone: () => { const t = this.t; return this.done('Your request has been sent.', html`<p class="lede">${t('A team member will let you know if a provider can see the patient today. A visit is not guaranteed.')}</p>${this.state.walkSms ? html`<div class="smsbox">${t('We’ll text you at the number you gave us.')}</div>` : null}<p class="note emerg">${t('If this is an emergency, please tell the front desk or call 911.')}</p>`, html`<button class="go" onClick=${() => this.endSession('done')}>${t('Finish')}</button>`); },
 
     access: () => {
       const t = this.t, s = this.state, z = [['Standard', 1], ['Large', 1.15], ['Largest', 1.3]];
@@ -318,11 +348,12 @@ class Kiosk extends Component {
         <br />${this.goBtn('Done', () => this.go('welcome'))}`);
     }
   };
-  privacyScreen(n, m, back, label, onGo, busyLabel) {
+  privacyScreen(n, m, back, label, onGo, busyLabel, walkSms) {
     const t = this.t, s = this.state;
     return this.inner(n, m, back, html`<h2 tabindex="-1" class="d">${t('Almost done.')}</h2><p class="lede">${t('Please read and confirm.')}</p>
       <div class="nppbox"><b>${t('Notice of Privacy Practices')}</b><p>${t('We use and share your child’s health information to provide care, to run our practice, and as the law allows. You have the right to see this information and to ask for changes. A full copy is available at the front desk.')}</p></div>
       <label class="check"><input type="checkbox" checked=${!!s.d.ack} onChange=${(e) => this.setD('ack', e.target.checked)} /><span>${t('I have received the Notice of Privacy Practices.')}</span></label>
+      ${walkSms ? html`<label class="check"><input type="checkbox" checked=${!!s.d.wsms} onChange=${(e) => this.setD('wsms', e.target.checked)} /><span>${t('Text me about this request')}<small class="consent-in">${t('Automated texts from Orfanos Pediatrics about this walk-in request. Msg & data rates may apply. Reply STOP to opt out. Optional.')}</small></span></label>` : null}
       ${this.errBox()}${this.goBtn(label, onGo, ['ack'], busyLabel)}`);
   }
 

@@ -146,3 +146,10 @@ code{background:#EEF4C8;padding:2px 6px;border-radius:6px;font-size:13px}
 .arrived{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:20px;padding:12px 14px;border-radius:14px;background:#F2F7DA}
 .arrived strong{margin-right:6px}
 a.btn-ghost{text-decoration:none}
+.act.xs{min-height:32px;padding:0 10px;font-size:12px;margin-top:4px}
+.bubble{background:#EAF2FC;border-radius:16px 16px 16px 4px;padding:10px 14px;font-size:14px;line-height:1.45;color:#0B1633;margin-top:6px;max-width:440px}
+.bubble.es{background:#F2F7DA}
+.smslist{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.smsmeta{font-size:12px;color:#4A5468;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.smsrow{display:flex;gap:6px;flex-wrap:wrap}
+.flag svg{vertical-align:-2px}

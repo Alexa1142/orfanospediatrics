@@ -2,7 +2,7 @@
 // browser-only DEMO backend (localStorage) so the site can be tried
 // end-to-end before the database is connected.
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
-import { DEFAULT_LOCATIONS, daySlots, iso, addDays, toTime, toMin, parseIso } from './shared.js';
+import { DEFAULT_LOCATIONS, daySlots, iso, addDays, toTime, toMin, parseIso, smsText, e164, fmtT } from './shared.js';
 
 export const DEMO = !SUPABASE_URL || SUPABASE_URL.startsWith('YOUR_') || !SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.startsWith('YOUR_');
 
@@ -156,7 +156,7 @@ export async function createAppointment(row, staffId) {
     await delay(250);
     const rows = dRows();
     const r = Object.assign({ id: crypto.randomUUID(), code: Math.random().toString(36).slice(2, 8).toUpperCase(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: 'booked', created_by: staffId }, row);
-    dCapacityCheck(rows, r); rows.push(r); dSave(rows, { type: 'INSERT', row: r }); return r;
+    dCapacityCheck(rows, r); rows.push(r); dSave(rows, { type: 'INSERT', row: r }); if (r.status === 'checked_in') dRefreshQueue(r.location_id); return r;
   }
   const { data, error } = await (await sb()).from('appointments').insert(Object.assign({}, row, { created_by: staffId })).select().single();
   if (error) fail(code(error));
@@ -169,7 +169,9 @@ export async function updateAppointment(id, patch, staffId) {
     const r = Object.assign({}, rows[i], patch, { updated_at: new Date().toISOString(), updated_by: staffId });
     const old = rows[i]; const moved = old.location_id !== r.location_id || old.appt_date !== r.appt_date || old.appt_time !== r.appt_time || old.status === 'cancelled';
     if (moved) dCapacityCheck(rows, r);
-    rows[i] = r; dSave(rows, { type: 'UPDATE', row: r }); return r;
+    rows[i] = r; dSave(rows, { type: 'UPDATE', row: r });
+    if (old.status !== r.status) { if (r.status === 'room_ready') dEnqueue(r.id, null, 'room'); if (old.status === 'checked_in' || r.status === 'checked_in') dRefreshQueue(r.location_id); }
+    return dRows().find((x) => x.id === id);
   }
   const { data, error } = await (await sb()).from('appointments').update(Object.assign({}, patch, { updated_by: staffId })).eq('id', id).select().single();
   if (error) fail(code(error));
@@ -196,10 +198,11 @@ export async function subscribe(cb) {
   const ch = c.channel('appointments-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, (p) => cb({ table: 'appointments', type: p.eventType, row: p.new }))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'walkin_requests' }, (p) => cb({ table: 'walkin_requests', type: p.eventType, row: p.new }))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'sms_messages' }, (p) => cb({ table: 'sms_messages', type: p.eventType, row: p.new }))
     .subscribe();
   return () => c.removeChannel(ch);
 }
-export function resetDemo() { localStorage.removeItem(DKEY); localStorage.removeItem(DLOC); localStorage.removeItem(DWALK); localStorage.removeItem(DAUDIT); }
+export function resetDemo() { localStorage.removeItem(DKEY); localStorage.removeItem(DLOC); localStorage.removeItem(DWALK); localStorage.removeItem(DAUDIT); localStorage.removeItem(DSMS); }
 export { parseIso };
 
 // ───────────────────────── KIOSK (public, no login) ─────────────────────────
@@ -252,7 +255,7 @@ export async function kioskCheckIn(id, last, dob, ack) {
     const { rows, i } = dVerify(id, last, dob), a = rows[i];
     if (a.status !== 'booked') { dLog(a.location_id, 'Kiosk', 'Repeat check-in attempt', a.code); return 'ALREADY'; }
     a.status = 'checked_in'; a.arrived_at = new Date().toISOString(); a.npp_ack_at = a.arrived_at; addFlag(a, 'Checked in at kiosk');
-    dSave(rows, { table: 'appointments', type: 'UPDATE', row: a }); dLog(a.location_id, 'Kiosk', 'Patient checked in', a.code); return 'OK';
+    dSave(rows, { table: 'appointments', type: 'UPDATE', row: a }); dLog(a.location_id, 'Kiosk', 'Patient checked in', a.code); dRefreshQueue(a.location_id); return 'OK';
   }
   const { data, error } = await (await sb()).rpc('kiosk_check_in', { p_id: id, p_last: last, p_dob: dob, p_ack: !!ack });
   if (error) fail(code(error));
@@ -263,7 +266,8 @@ export async function kioskWalkin(p) {
     await delay(600);
     const w = Object.assign({ id: Date.now(), code: 'W-' + Math.random().toString(36).slice(2, 7).toUpperCase(), created_at: new Date().toISOString(), state: 'pending', npp_ack: true }, p, { is_returning: !!p.returning });
     delete w.returning; const all = jget(DWALK, []); all.push(w); localStorage.setItem(DWALK, JSON.stringify(all));
-    if (bc) bc.postMessage({ table: 'walkin_requests', type: 'INSERT', row: w }); dLog(p.location_id, 'Kiosk', 'Walk-in request submitted', w.code); return w.code;
+    w.sms_opt_in = !!p.sms_opt_in; localStorage.setItem(DWALK, JSON.stringify(all));
+    if (bc) bc.postMessage({ table: 'walkin_requests', type: 'INSERT', row: w }); dLog(p.location_id, 'Kiosk', 'Walk-in request submitted', w.code); if (w.sms_opt_in) dEnqueue(null, w.id, 'walkin_received'); return w.code;
   }
   const { data, error } = await (await sb()).rpc('kiosk_walkin', { p: p });
   if (error) fail(String(error.message).includes('LOCKED') ? 'LOCKED' : code(error));
@@ -292,7 +296,14 @@ export async function listWalkins(fromIso) {
 export async function updateWalkin(id, patch, staffId) {
   const full = Object.assign({}, patch, { handled_by: staffId === 'demo' ? null : staffId, handled_at: new Date().toISOString() });
   if (DEMO) {
-    const all = jget(DWALK, []), w = all.find((x) => x.id === id); Object.assign(w, full); localStorage.setItem(DWALK, JSON.stringify(all));
+    const all = jget(DWALK, []), w = all.find((x) => x.id === id), oldState = w.state; Object.assign(w, full); localStorage.setItem(DWALK, JSON.stringify(all));
+    if (w.sms_opt_in && oldState !== w.state) {
+      if (w.state === 'accepted') {
+        let time = '—';
+        if (w.appointment_id) { const rows = dRows(), a = rows.find((x) => x.id === w.appointment_id); if (a) { Object.assign(a, { sms_opt_in: true, sms_opt_in_at: new Date().toISOString(), sms_phone: e164(w.phone), sms_lang: w.preferred_language || 'en' }); dSave(rows, { table: 'appointments', type: 'UPDATE', row: a }); time = fmtT(toMin(a.appt_time)); } }
+        dEnqueue(null, w.id, 'walkin_accepted', { time }); if (w.appointment_id) dRefreshQueue(w.location_id);
+      } else if (w.state === 'declined') dEnqueue(null, w.id, 'walkin_declined');
+    }
     if (bc) bc.postMessage({ table: 'walkin_requests', type: 'UPDATE', row: w }); return w;
   }
   const { data, error } = await (await sb()).from('walkin_requests').update(full).eq('id', id).select().single();
@@ -310,4 +321,74 @@ export async function staffLog(locId, event, ref) {
     if (DEMO) { dLog(locId, 'Staff', event, ref); return; }
     await (await sb()).from('kiosk_audit').insert({ location_id: locId, actor: 'Staff', event: event, ref: ref || '—' });
   } catch (e) {}
+}
+
+// ───────────────────────── TEXT MESSAGES ─────────────────────────
+const DSMS = 'orfanos_demo_sms_v1';
+function dEnqueue(apptId, walkinId, kind, params, by) {
+  let ph, lang, loc, car = false;
+  if (apptId) { const a = dRows().find((x) => x.id === apptId); if (!a || !a.sms_opt_in) return null; ph = e164(a.sms_phone || a.phone); lang = a.sms_lang || 'en'; loc = a.location_id; car = !!a.wait_in_car; }
+  else { const w = jget(DWALK, []).find((x) => x.id === walkinId); if (!w || !w.sms_opt_in) return null; ph = e164(w.phone); lang = w.preferred_language || 'en'; loc = w.location_id; }
+  if (!ph) return null;
+  const L = dLocs().find((l) => l.id === loc) || {};
+  const m = { id: Date.now() + Math.floor(Math.random() * 1000), created_at: new Date().toISOString(), location_id: loc, appointment_id: apptId, walkin_id: walkinId, to_phone: ph, lang, kind,
+    body: smsText(kind, lang, Object.assign({ clinic: L.area || '', car }, params || {})), status: 'demo', created_by: by || null };
+  const all = jget(DSMS, []); all.push(m); localStorage.setItem(DSMS, JSON.stringify(all.slice(-500)));
+  if (bc) bc.postMessage({ table: 'sms_messages', type: 'INSERT', row: m });
+  return m.id;
+}
+function dRefreshQueue(loc) {
+  const today = todayIso(), rows = dRows();
+  const waiting = rows.filter((x) => x.location_id === loc && x.appt_date === today && x.status === 'checked_in' && x.arrived_at).sort((a, b) => a.arrived_at.localeCompare(b.arrived_at));
+  let changed = false;
+  waiting.forEach((a, idx) => {
+    if (!a.sms_opt_in || a.sms_last_ahead === idx) return;
+    if (idx === 0) { dEnqueue(a.id, null, 'next'); a.sms_last_ahead = 0; a.sms_last_pos_at = new Date().toISOString(); changed = true; return; }
+    const sent = jget(DSMS, []).filter((m) => m.appointment_id === a.id && m.kind === 'position').length;
+    if (sent < 3 && (a.sms_last_ahead == null || idx < a.sms_last_ahead) && (!a.sms_last_pos_at || Date.now() - new Date(a.sms_last_pos_at) > 600e3)) {
+      dEnqueue(a.id, null, 'position', { ahead: idx }); a.sms_last_ahead = idx; a.sms_last_pos_at = new Date().toISOString(); changed = true;
+    }
+  });
+  if (changed) dSave(rows);
+}
+export async function kioskSmsOptIn(id, last, dob, phone, car, lang) {
+  if (DEMO) {
+    await delay(400);
+    const { rows, i } = dVerify(id, last, dob), a = rows[i], ph = e164(phone || a.phone);
+    if (!ph) fail('BAD_INPUT');
+    Object.assign(a, { sms_opt_in: true, sms_opt_in_at: new Date().toISOString(), sms_phone: ph, sms_lang: lang === 'es' ? 'es' : 'en', wait_in_car: !!car, sms_last_ahead: null });
+    dSave(rows, { table: 'appointments', type: 'UPDATE', row: a });
+    dEnqueue(a.id, null, 'welcome'); if (car) dEnqueue(a.id, null, 'car'); dRefreshQueue(a.location_id);
+    dLog(a.location_id, 'Kiosk', 'Family opted in to text updates', a.code); return ph.slice(-4);
+  }
+  const { data, error } = await (await sb()).rpc('kiosk_sms_opt_in', { p_id: id, p_last: last, p_dob: dob, p_phone: phone || null, p_car: !!car, p_lang: lang });
+  if (error) fail(code(error));
+  return data;
+}
+export async function listSms(fromIso) {
+  if (DEMO) return jget(DSMS, []).filter((m) => m.created_at.slice(0, 10) >= fromIso);
+  const { data, error } = await (await sb()).from('sms_messages').select('*').gte('created_at', fromIso + 'T00:00:00').order('created_at', { ascending: false }).limit(1000);
+  if (error) fail(code(error));
+  return data;
+}
+export async function staffSms(apptId, kind, staffId) {
+  if (DEMO) {
+    await delay(250);
+    const a = dRows().find((x) => x.id === apptId); if (!a || !a.sms_opt_in) fail('NOT_OPTED_IN');
+    const mid = dEnqueue(apptId, null, kind, {}, staffId); dLog(a.location_id, 'Staff', 'Sent text: ' + kind, a.code); return mid;
+  }
+  const { data, error } = await (await sb()).rpc('staff_sms', { p_appt: apptId, p_kind: kind });
+  if (error) fail(String(error.message).includes('NOT_OPTED_IN') ? 'NOT_OPTED_IN' : String(error.message).includes('OPTED_OUT') ? 'OPTED_OUT' : code(error));
+  return data;
+}
+export async function staffSmsDelay(locId, minutes, staffId) {
+  if (DEMO) {
+    await delay(300);
+    let n = 0; dRows().filter((a) => a.location_id === locId && a.appt_date === todayIso() && ['checked_in', 'room_ready'].includes(a.status) && a.sms_opt_in)
+      .forEach((a) => { if (dEnqueue(a.id, null, 'delay', { minutes }, staffId)) n++; });
+    dLog(locId, 'Staff', 'Sent running-late text to ' + n + ' families'); return n;
+  }
+  const { data, error } = await (await sb()).rpc('staff_sms_delay', { p_location: locId, p_minutes: minutes });
+  if (error) fail(code(error));
+  return data;
 }

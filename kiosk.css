@@ -136,3 +136,8 @@ fieldset{border:0;margin:6px 0 0;padding:0}legend{font-weight:700;font-size:1.05
 /* simple mode hides helper text */
 body.simple .lede,body.simple .opt .ds,body.simple .eyebrow,body.simple .note{display:none}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-delay:0s!important;transition:none!important}}
+.go.lime{background:#C8DA2E;color:#0B1633}.go.lime:disabled{background:#C9C6B8;color:#fff}
+.phonebox{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:18px 22px;border-radius:20px;background:#fff;border:2px solid #D9D5C5;font-size:1.25rem}
+.consent{margin:18px 0 0;font-size:.92rem;line-height:1.5;color:#6B7286}
+.check small.consent-in{display:block;margin-top:4px;font-size:.88rem;font-weight:500;color:#6B7286}
+.smsbox{padding:14px 20px;border-radius:16px;background:#F2F7DA;color:#24310A;font-size:1.15rem;margin:0 0 16px}

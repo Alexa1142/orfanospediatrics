@@ -816,7 +816,7 @@ ${v.summary.map((r) => html`
 </div>
 <div class="d" style="margin-top: 64px; font-size: clamp(64px, 14.5vw, 210px); font-weight: 800; letter-spacing: -0.06em; line-height: .8; color: #C8DA2E; white-space: nowrap">Orfanos</div>
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 32px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.12); font-size: 14px">
-<span>© 2026 Athanasi Orfanos, M.D. Pediatrics · <a href="admin.html" style="color: #8C9AB8">Staff login</a></span><span>Edinburg · Mission · Pharr · <a href="tel:+19566829559" style="color: #FFFFFF">(956) 682-9559</a></span>
+<span>© 2026 Athanasi Orfanos, M.D. Pediatrics · <a href="admin.html" style="color: #8C9AB8">Staff login</a> · <a href="sms-terms.html" style="color: #8C9AB8">SMS Terms</a></span><span>Edinburg · Mission · Pharr · <a href="tel:+19566829559" style="color: #FFFFFF">(956) 682-9559</a></span>
 </div>
 </div>
 </footer>

@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'preact/hooks'
 import { html } from 'htm/preact';
 import * as api from './api.js';
 import { ADMIN_IDLE_MINUTES, MAIN_PHONE } from './config.js';
-import { iso, parseIso, addDays, toMin, toTime, fmtT, daySlots, REASONS, reasonName, PLANS, insuranceName, RELATIONSHIPS, relationshipName, ageText, HAND_D } from './shared.js';
+import { iso, parseIso, addDays, toMin, toTime, fmtT, daySlots, REASONS, reasonName, PLANS, insuranceName, RELATIONSHIPS, relationshipName, ageText, HAND_D, smsText, SMS_KIND_LABEL } from './shared.js';
 
 const STATUS = {
   booked: ['Booked', '#1B3A7A', '#E6EEFA'],
@@ -22,6 +22,9 @@ const fullName = (a, b) => [a, b].filter(Boolean).join(' ');
 const isPatient = (a) => a.source !== 'block';
 const active = (a) => a.status !== 'cancelled';
 const ARRIVED = ['checked_in', 'room_ready', 'with_provider', 'completed'];
+const SMS_ST = { sent: ['Sent', '#2F5A06', '#E3F3C6'], failed: ['Failed', '#8A1C1C', '#FDECEC'], queued: ['Sending…', '#5C5A4E', '#EEECE4'], skipped: ['Not sent', '#5C5A4E', '#EEECE4'], demo: ['Logged (demo)', '#3D4A0A', '#EEF4C8'] };
+const SmsBadge = ({ m }) => { const x = SMS_ST[m.status] || SMS_ST.queued; return html`<span class="badge" title=${m.error || ''} style=${{ color: x[1], background: x[2] }}>${x[0]}</span>`; };
+const last4 = (p) => p ? '•••-' + String(p).replace(/\D/g, '').slice(-4) : '';
 const clock = (ts) => ts ? new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '—';
 
 const Mark = ({ size = 40 }) => html`<svg viewBox="0 0 400 400" width=${size} height=${size} aria-hidden="true"><circle cx="200" cy="200" r="185" fill="#C8DA2E"></circle><path d=${HAND_D} fill="#1B3A7A" transform="translate(92 70) scale(1.25) rotate(-12 100 140)"></path><path d=${HAND_D} fill="#5AA9E6" transform="translate(170 140) scale(.95) rotate(22 100 140) translate(200 0) scale(-1 1)"></path></svg>`;
@@ -36,6 +39,8 @@ const I = {
   globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',
   walk: 'M13 4a1 1 0 1 0 2 0 1 1 0 0 0-2 0M7 21l3-4 2 1 1 3M10 17l1-6 3 2 3 1M11 11l-3 1-1 3',
   block: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM4.9 4.9l14.2 14.2', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+  sms: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 9h8M8 13h5',
+  car: 'M5 17h14M6 17v2M18 17v2M3 13l2-6a2 2 0 0 1 2-1.4h10A2 2 0 0 1 19 7l2 6v4H3zM7 13h.01M17 13h.01',
   door: 'M3 21h18M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M14 12h.01',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4'
 };
@@ -180,7 +185,7 @@ function ApptForm({ locs, appts, initial, onClose, onSaved, staff, onCreated }) 
 }
 
 // ───────────────────────────── DRAWER ─────────────────────────────
-function Drawer({ appt, locs, appts, onClose, onChanged, staff }) {
+function Drawer({ appt, locs, appts, onClose, onChanged, staff, sms }) {
   const [notes, setNotes] = useState(appt.staff_notes || ''); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
   const [resched, setResched] = useState(null); const [confirmCancel, setConfirmCancel] = useState(false);
   useEffect(() => { setNotes(appt.staff_notes || ''); setResched(null); setConfirmCancel(false); setErr(''); }, [appt.id]);
@@ -242,6 +247,11 @@ function Drawer({ appt, locs, appts, onClose, onChanged, staff }) {
           <${Row} k="Language" v=${appt.preferred_language === 'es' ? 'Español' : 'English'} /><${Row} k="Contact by" v=${{ text: 'Text', call: 'Call', email: 'Email' }[appt.contact_pref]} />
           ${appt.emergency_name ? html`<div class="section-title">Emergency contact</div><${Row} k="Name" v=${appt.emergency_name} /><${Row} k="Relationship" v=${appt.emergency_rel} />${appt.emergency_phone ? html`<div class="kv"><span>Phone</span><a href=${'tel:' + appt.emergency_phone.replace(/\D/g, '')}><strong>${appt.emergency_phone}</strong></a></div>` : null}<div class="section-title">Preferences</div>` : null}
           <${Row} k="Text reminders" v=${appt.sms_reminders ? 'Yes' : 'No'} /><${Row} k="Guardian confirmed" v=${appt.guardian_attested ? 'Yes' : ''} />`}
+        ${block ? null : html`<div class="section-title">Text updates</div>
+          ${appt.sms_opt_in ? html`<div class="smsrow"><span class="flag ok"><${Icon} d=${I.sms} size=${12} /> Texts on · ${last4(appt.sms_phone || appt.phone)}${appt.sms_lang === 'es' ? ' · Español' : ''}</span>${appt.wait_in_car ? html`<span class="flag"><${Icon} d=${I.car} size=${12} /> Waiting in car</span>` : null}</div>
+            <div class="actions" style="margin-top:10px">${[['window', 'Text: come to front window'], ['room', 'Text: room ready'], ['next', 'Text: you’re next']].map((k) => html`<button class="act" disabled=${!!busy} onClick=${async () => { setBusy(k[0]); try { await api.staffSms(appt.id, k[0], staff.id); onChanged('Text queued'); } catch (x) { setErr(x.code === 'OPTED_OUT' ? 'This family replied STOP. Texts are off.' : 'Couldn’t send the text.'); } setBusy(''); }}>${k[1]}</button>`)}</div>`
+          : html`<div class="sub">This family didn’t opt in to texts.</div>`}
+          ${(sms || []).filter((m) => m.appointment_id === appt.id).length ? html`<div class="smslist">${(sms || []).filter((m) => m.appointment_id === appt.id).sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => html`<div class="smsitem"><div class="smsmeta"><strong>${SMS_KIND_LABEL[m.kind] || m.kind}</strong> · ${clock(m.created_at)} <${SmsBadge} m=${m} /></div><div class="bubble">${m.body}</div></div>`)}</div>` : null}`}
         <div class="section-title">Staff notes</div>
         <textarea class="fi" rows="3" value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Visible to staff only"></textarea>
         <div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="act" disabled=${notes === (appt.staff_notes || '') || !!busy} onClick=${() => doUpdate({ staff_notes: notes }, 'Note saved')}>Save note</button></div>
@@ -354,8 +364,8 @@ function Settings({ locs, reload, toast }) {
 }
 
 // ─────────────────────────── CHECK-IN DESK ───────────────────────────
-function CheckIns({ locs, appts, walkins, locFilter, open, staff, reload, toast, acceptWalkin }) {
-  const [tab, setTab] = useState('in'), [audit, setAudit] = useState(null), [busy, setBusy] = useState('');
+function CheckIns({ locs, appts, walkins, locFilter, open, staff, reload, toast, acceptWalkin, sms }) {
+  const [tab, setTab] = useState('in'), [audit, setAudit] = useState(null), [busy, setBusy] = useState(''), [late, setLate] = useState(null);
   const today = iso(new Date()), locName = (id) => { const l = locs.find((x) => x.id === id); return l ? l.city + ' · ' + l.area : id; };
   const A = appts.filter((a) => a.appt_date === today && isPatient(a) && a.status !== 'cancelled' && (locFilter === 'all' || a.location_id === locFilter));
   const arrived = A.filter((a) => ARRIVED.includes(a.status) || (a.status === 'no_show' && a.arrived_at)).sort((x, y) => String(x.arrived_at || x.appt_time).localeCompare(String(y.arrived_at || y.appt_time)));
@@ -378,19 +388,32 @@ function CheckIns({ locs, appts, walkins, locFilter, open, staff, reload, toast,
   const noShow = async (a) => { setBusy(a.id); try { await api.updateAppointment(a.id, { status: 'no_show' }, staff.id); api.staffLog(a.location_id, 'Marked no-show', a.code); toast('Marked no-show'); await reload(); } catch (x) { toast('Couldn’t update', true); } setBusy(''); };
   const decline = async (w) => { setBusy('w' + w.id); try { await api.updateWalkin(w.id, { state: 'declined' }, staff.id); api.staffLog(w.location_id, 'Walk-in request declined', w.code); toast('Walk-in declined'); await reload(); } catch (x) { toast('Couldn’t update', true); } setBusy(''); };
   const stats = [['Scheduled today', A.filter((a) => a.source !== 'walk_in').length], ['Checked in', arrived.filter((a) => a.status !== 'no_show').length], ['Waiting', A.filter((a) => a.status === 'checked_in').length], ['Walk-in requests', pend.length], ['Completed', A.filter((a) => a.status === 'completed').length]];
-  const tabs = [['in', 'Checked in (' + arrived.length + ')'], ['not', 'Not yet arrived (' + notYet.length + ')'], ['walk', 'Walk-in requests (' + pend.length + ')'], ['log', 'Activity log']];
+  const S = (sms || []).filter((m) => m.created_at.slice(0, 10) === today && (locFilter === 'all' || m.location_id === locFilter)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const tabs = [['in', 'Checked in (' + arrived.length + ')'], ['not', 'Not yet arrived (' + notYet.length + ')'], ['walk', 'Walk-in requests (' + pend.length + ')'], ['sms', 'Texts (' + S.length + ')'], ['log', 'Activity log']];
+  const nameFor = (m) => { if (m.appointment_id) { const a = appts.find((x) => x.id === m.appointment_id); if (a) return fullName(a.child_first, a.child_last); } if (m.walkin_id) { const w = walkins.find((x) => x.id === m.walkin_id); if (w) return fullName(w.child_first, w.child_last) + ' (walk-in)'; } return '—'; };
+  const sendWindow = async (a) => { setBusy('s' + a.id); try { await api.staffSms(a.id, 'window', staff.id); toast('Texted ' + a.child_first + '’s family: come to the front window'); } catch (x) { toast(x.code === 'OPTED_OUT' ? 'This family replied STOP — texts are off' : 'Couldn’t send text', true); } setBusy(''); };
+  const sendLate = async () => { setBusy('late'); try { const n = await api.staffSmsDelay(late.loc, +late.min, staff.id); toast('Running-late text sent to ' + n + ' famil' + (n === 1 ? 'y' : 'ies')); setLate(null); } catch (x) { toast('Couldn’t send', true); } setBusy(''); };
+  const lateCount = late ? A.filter((a) => a.location_id === late.loc && ['checked_in', 'room_ready'].includes(a.status) && a.sms_opt_in).length : 0;
   const statusOpts = ['checked_in', 'room_ready', 'with_provider', 'completed', 'no_show'];
   return html`<div>
     <div class="list-head"><div><h2 class="d" style="margin:0;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Today’s check-ins</h2><div class="sub" style="font-size:14px">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · live from the waiting-room kiosk</div></div>
-      <a class="btn-ghost sm" href="kiosk.html" target="_blank" rel="noopener"><${Icon} d=${I.door} size=${16} /> Open kiosk</a></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-ghost sm" onClick=${() => setLate({ loc: locFilter !== 'all' ? locFilter : (locs.find((l) => l.active) || {}).id, min: 20 })}><${Icon} d=${I.sms} size=${16} /> Running late…</button><a class="btn-ghost sm" href="kiosk.html" target="_blank" rel="noopener"><${Icon} d=${I.door} size=${16} /> Open kiosk</a></div></div>
+    ${late ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setLate(null)}><div class="modal" style="width:min(560px,100%)" role="dialog" aria-modal="true" aria-label="Running late text">
+      <div class="modal-head"><div><div class="eyebrow">Text everyone waiting</div><h2 class="d">Running late</h2></div><button class="icon-btn" onClick=${() => setLate(null)} aria-label="Close"><${Icon} d=${I.x} /></button></div>
+      <div class="modal-body"><div class="grid2"><div><label class="lb">Clinic</label><select class="fi" value=${late.loc} onChange=${(e) => setLate(Object.assign({}, late, { loc: e.target.value }))}>${locs.filter((l) => l.active).map((l) => html`<option value=${l.id}>${l.city} · ${l.area}</option>`)}</select></div>
+        <div><label class="lb">About how late?</label><select class="fi" value=${late.min} onChange=${(e) => setLate(Object.assign({}, late, { min: e.target.value }))}>${[10, 15, 20, 30, 45, 60, 90].map((m) => html`<option value=${m}>${m} minutes</option>`)}</select></div></div>
+        <div class="section-title">Preview</div><div class="bubble">${smsText('delay', 'en', { minutes: late.min })}</div><div class="bubble es">${smsText('delay', 'es', { minutes: late.min })}</div>
+        <p class="hint">Goes to <strong>${lateCount}</strong> famil${lateCount === 1 ? 'y' : 'ies'} who are checked in at this clinic and opted in to texts, each in their language.</p></div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${() => setLate(null)}>Cancel</button><button class="btn-primary lift" disabled=${!lateCount || busy === 'late'} onClick=${sendLate}>${busy === 'late' ? 'Sending…' : 'Send text'}</button></div></div></div>` : null}
     <div class="kpis">${stats.map((k, i) => html`<div class="kpi" style=${{ background: i === 3 && k[1] ? '#C8DA2E' : i === 0 ? '#0B1633' : '#FFFFFF', color: i === 0 ? '#C8DA2E' : '#0B1633' }}><div class="kpi-n d">${k[1]}</div><div class="kpi-l">${k[0]}</div></div>`)}</div>
     <div class="tabs" role="tablist">${tabs.map((x) => html`<button role="tab" aria-selected=${tab === x[0]} class=${tab === x[0] ? 'on' : ''} onClick=${() => setTab(x[0])}>${x[1]}</button>`)}</div>
     <div class="table-wrap">
-    ${tab === 'in' ? html`<table class="tbl"><thead><tr><th>Patient</th><th>Clinic</th><th>Appt</th><th>Arrived</th><th>Est. wait</th><th>Status</th><th>Notes</th></tr></thead><tbody>
-      ${arrived.length ? arrived.map((a) => html`<tr onClick=${(e) => { if (!e.target.closest('select')) open(a); }}><td><strong>${fullName(a.child_first, a.child_last)}</strong><div class="sub">${reasonName(a.reason)}${a.child_dob ? ' · ' + ageText(a.child_dob) : ''}</div></td><td>${locName(a.location_id)}</td><td>${fmtT(toMin(a.appt_time))}</td><td>${clock(a.arrived_at)}</td><td class="sub">${waitingAt(a)}</td>
+    ${tab === 'in' ? html`<table class="tbl"><thead><tr><th>Patient</th><th>Clinic</th><th>Appt</th><th>Arrived</th><th>Est. wait</th><th>Status</th><th>Texts</th><th>Notes</th></tr></thead><tbody>
+      ${arrived.length ? arrived.map((a) => html`<tr onClick=${(e) => { if (!e.target.closest('select') && !e.target.closest('button')) open(a); }}><td><strong>${fullName(a.child_first, a.child_last)}</strong><div class="sub">${reasonName(a.reason)}${a.child_dob ? ' · ' + ageText(a.child_dob) : ''}</div></td><td>${locName(a.location_id)}</td><td>${fmtT(toMin(a.appt_time))}</td><td>${clock(a.arrived_at)}</td><td class="sub">${waitingAt(a)}</td>
         <td><select class="fi stsel" value=${a.status} disabled=${busy === a.id} onChange=${(e) => setStatus(a, e.target.value)} aria-label=${'Status for ' + a.child_first}>${statusOpts.map((s) => html`<option value=${s}>${STATUS[s][0]}</option>`)}</select></td>
+        <td style="white-space:nowrap">${a.sms_opt_in ? html`<span class="flag ok" title=${last4(a.sms_phone || a.phone)}><${Icon} d=${I.sms} size=${12} /> On</span>${a.wait_in_car ? html`<span class="flag"><${Icon} d=${I.car} size=${12} /> Car</span>` : null}<br /><button class="act xs" disabled=${busy === 's' + a.id} onClick=${() => sendWindow(a)}>Text: front window</button>` : html`<span class="sub">—</span>`}</td>
         <td>${(a.kiosk_flags || []).length ? (a.kiosk_flags || []).map((f) => html`<span class="flag">${f}</span>`) : html`<span class="sub">—</span>`}</td></tr>`)
-      : html`<tr><td colspan="7" class="emptyrow">No one has checked in yet today.</td></tr>`}</tbody></table>` : null}
+      : html`<tr><td colspan="8" class="emptyrow">No one has checked in yet today.</td></tr>`}</tbody></table>` : null}
     ${tab === 'not' ? html`<table class="tbl"><thead><tr><th>Patient</th><th>Clinic</th><th>Appt</th><th>Visit</th><th>Guardian</th><th>Actions</th></tr></thead><tbody>
       ${notYet.length ? notYet.map((a) => html`<tr onClick=${(e) => { if (!e.target.closest('button')) open(a); }}><td><strong>${fullName(a.child_first, a.child_last)}</strong>${a.patient_status === 'new' ? html`<div class="sub">New patient</div>` : null}</td><td>${locName(a.location_id)}</td><td>${fmtT(toMin(a.appt_time))}</td><td>${reasonName(a.reason)}</td><td>${fullName(a.guardian_first, a.guardian_last)}<div class="sub">${a.phone || ''}</div></td>
         <td style="white-space:nowrap"><button class="act lime" disabled=${busy === a.id} onClick=${() => deskIn(a)}>Check in at desk</button> <button class="act" disabled=${busy === a.id} onClick=${() => noShow(a)}>No-show</button></td></tr>`)
@@ -400,6 +423,10 @@ function CheckIns({ locs, appts, walkins, locFilter, open, staff, reload, toast,
         <td style="white-space:nowrap">${w.state === 'pending' ? html`<button class="act lime" disabled=${busy === 'w' + w.id} onClick=${() => acceptWalkin(w)}>Accept & schedule</button> <button class="act" disabled=${busy === 'w' + w.id} onClick=${() => decline(w)}>Decline</button>` : html`<span class=${'flag' + (w.state === 'accepted' ? ' ok' : '')}>${w.state === 'accepted' ? 'Accepted' : 'Declined'}</span>`}</td></tr>`)
       : html`<tr><td colspan="6" class="emptyrow">No walk-in requests today.</td></tr>`}</tbody></table>
       <p class="sub" style="padding:0 16px 14px">A walk-in request is not an appointment and does not replace clinical triage.</p>` : null}
+    ${tab === 'sms' ? html`<table class="tbl"><thead><tr><th>Time</th><th>Family</th><th>To</th><th>Type</th><th>Message</th><th>Status</th></tr></thead><tbody>
+      ${S.length ? S.map((m) => html`<tr style="cursor:default"><td>${clock(m.created_at)}</td><td><strong>${nameFor(m)}</strong></td><td class="sub">${last4(m.to_phone)}</td><td>${SMS_KIND_LABEL[m.kind] || m.kind}</td><td style="max-width:420px">${m.body}</td><td><${SmsBadge} m=${m} />${m.status === 'failed' && m.error ? html`<div class="sub">${m.error}</div>` : null}</td></tr>`)
+      : html`<tr><td colspan="6" class="emptyrow">No texts sent today.</td></tr>`}</tbody></table>
+      <p class="sub" style="padding:0 16px 14px">${api.DEMO ? 'Demo mode: texts are logged here but not sent. They go out for real once Twilio is connected.' : 'Texts never include the reason for the visit or a full name. Families can reply STOP at any time.'}</p>` : null}
     ${tab === 'log' ? html`<table class="tbl"><thead><tr><th>Time</th><th>Source</th><th>Event</th><th>Reference</th><th>Clinic</th></tr></thead><tbody>
       ${audit === null ? html`<tr><td colspan="5" class="emptyrow">Loading…</td></tr>` : audit.length ? audit.slice(0, 200).map((e) => html`<tr style="cursor:default"><td>${new Date(e.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td>${e.actor}</td><td>${e.event}</td><td class="sub">${e.ref}</td><td class="sub">${e.location_id ? locName(e.location_id) : '—'}</td></tr>`) : html`<tr><td colspan="5" class="emptyrow">No activity yet.</td></tr>`}</tbody></table>
       <p class="sub" style="padding:0 16px 14px">The log uses confirmation codes only — never names, birth dates or contact details.</p>` : null}
@@ -410,13 +437,13 @@ function CheckIns({ locs, appts, walkins, locFilter, open, staff, reload, toast,
 function Portal({ staff, onOut }) {
   const [locs, setLocs] = useState([]), [appts, setAppts] = useState([]), [loading, setLoading] = useState(true), [loadErr, setLoadErr] = useState('');
   const [view, setView] = useState('schedule'), [date, setDate] = useState(iso(new Date())), [locFilter, setLocFilter] = useState('all'), [search, setSearch] = useState('');
-  const [walkins, setWalkins] = useState([]), [walkinFor, setWalkinFor] = useState(null);
+  const [walkins, setWalkins] = useState([]), [walkinFor, setWalkinFor] = useState(null), [sms, setSms] = useState([]);
   const [sel, setSel] = useState(null), [adding, setAdding] = useState(null), [toasts, setToasts] = useState([]), [newIds, setNewIds] = useState(new Set()), [live, setLive] = useState(false), [showCancelled, setShowCancelled] = useState(false);
   const toast = useCallback((msg, bad) => { const id = Math.random(); setToasts((t) => t.concat({ id, msg, bad })); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000); }, []);
   const load = useCallback(async () => {
     try {
-      const [l, a, w] = await Promise.all([api.allLocations(), api.listAppointments(iso(addDays(new Date(), -60)), iso(addDays(new Date(), 180))), api.listWalkins(iso(addDays(new Date(), -1))).catch(() => [])]);
-      setLocs(l); setAppts(a); setWalkins(w || []); setLoadErr('');
+      const [l, a, w, m] = await Promise.all([api.allLocations(), api.listAppointments(iso(addDays(new Date(), -60)), iso(addDays(new Date(), 180))), api.listWalkins(iso(addDays(new Date(), -1))).catch(() => []), api.listSms(iso(addDays(new Date(), -1))).catch(() => [])]);
+      setLocs(l); setAppts(a); setWalkins(w || []); setSms(m || []); setLoadErr('');
     } catch (x) { setLoadErr(x.code === 'NOT_ALLOWED' ? 'Your account doesn’t have access to appointments.' : 'Couldn’t load appointments. Check your connection.'); }
     setLoading(false);
   }, []);
@@ -428,6 +455,7 @@ function Portal({ staff, onOut }) {
     api.subscribe((evt) => {
       if (!evt || !evt.row) return;
       if (evt.table === 'kiosk_audit') return;
+      if (evt.table === 'sms_messages') { setSms((list) => { const i = list.findIndex((x) => x.id === evt.row.id); if (i >= 0) { const c = list.slice(); c[i] = Object.assign({}, c[i], evt.row); return c; } return list.concat(evt.row); }); return; }
       if (evt.table === 'walkin_requests') {
         setWalkins((list) => { const i = list.findIndex((x) => x.id === evt.row.id); if (i >= 0) { const c = list.slice(); c[i] = Object.assign({}, c[i], evt.row); return c; } return list.concat(evt.row); });
         if (evt.type === 'INSERT') { const l = locsRef.current.find((x) => x.id === evt.row.location_id); toast('New walk-in request · ' + fullName(evt.row.child_first, (evt.row.child_last || '').slice(0, 1) + '.') + (l ? ' · ' + l.city : '')); }
@@ -482,11 +510,11 @@ function Portal({ staff, onOut }) {
       </div>
       ${loading ? html`<div class="empty">Loading appointments…</div>` : loadErr ? html`<div class="alert">${loadErr}</div>`
         : view === 'schedule' ? html`<${Schedule} locs=${locs} appts=${appts} date=${date} setDate=${setDate} locFilter=${locFilter} newIds=${newIds} open=${openAppt} add=${(p) => setAdding(p)} showCancelled=${showCancelled} />`
-        : view === 'checkin' ? html`<${CheckIns} locs=${locs} appts=${appts} walkins=${walkins} locFilter=${locFilter} open=${openAppt} staff=${staff} reload=${load} toast=${toast} acceptWalkin=${(w) => { setWalkinFor(w); setAdding({ kind: 'walk_in', location_id: w.location_id, appt_date: iso(new Date()), child_first: w.child_first, child_last: w.child_last, phone: w.phone, patient_status: w.is_returning ? 'returning' : 'new', reason: 'sick', preferred_language: w.preferred_language || 'en', staff_notes: 'From kiosk walk-in #' + w.code }); }} />`
+        : view === 'checkin' ? html`<${CheckIns} sms=${sms} locs=${locs} appts=${appts} walkins=${walkins} locFilter=${locFilter} open=${openAppt} staff=${staff} reload=${load} toast=${toast} acceptWalkin=${(w) => { setWalkinFor(w); setAdding({ kind: 'walk_in', location_id: w.location_id, appt_date: iso(new Date()), child_first: w.child_first, child_last: w.child_last, phone: w.phone, patient_status: w.is_returning ? 'returning' : 'new', reason: 'sick', preferred_language: w.preferred_language || 'en', staff_notes: 'From kiosk walk-in #' + w.code }); }} />`
         : view === 'list' ? html`<${List} locs=${locs} appts=${appts} locFilter=${locFilter} search=${search} newIds=${newIds} open=${openAppt} />`
         : html`<${Settings} locs=${locs} reload=${load} toast=${toast} />`}
     </main>
-    ${sel ? html`<${Drawer} appt=${sel} locs=${locs} appts=${appts} staff=${staff} onClose=${() => setSel(null)} onChanged=${changed} />` : null}
+    ${sel ? html`<${Drawer} sms=${sms} appt=${sel} locs=${locs} appts=${appts} staff=${staff} onClose=${() => setSel(null)} onChanged=${changed} />` : null}
     ${adding ? html`<${ApptForm} locs=${locs} appts=${appts} initial=${adding} staff=${staff} onClose=${() => { setAdding(null); setWalkinFor(null); }}
       onCreated=${walkinFor ? async (row) => { await api.updateWalkin(walkinFor.id, Object.assign({ state: 'accepted' }, row && row.id ? { appointment_id: row.id } : {}), staff.id); api.staffLog(walkinFor.location_id, 'Walk-in request accepted', walkinFor.code); } : null}
       onSaved=${(m) => { setAdding(null); setWalkinFor(null); changed(m); }} />` : null}
