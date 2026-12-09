@@ -1,0 +1,437 @@
+// Staff portal — Orfanos Pediatrics
+import { h, render } from 'preact';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'preact/hooks';
+import { html } from 'htm/preact';
+import * as api from './api.js';
+import { ADMIN_IDLE_MINUTES, MAIN_PHONE } from './config.js';
+import { iso, parseIso, addDays, toMin, toTime, fmtT, daySlots, REASONS, reasonName, PLANS, insuranceName, RELATIONSHIPS, relationshipName, ageText, HAND_D } from './shared.js';
+
+const STATUS = {
+  booked: ['Booked', '#1B3A7A', '#E6EEFA'],
+  checked_in: ['Checked in', '#0B4F8A', '#D8EBFA'],
+  completed: ['Completed', '#2F5A06', '#E3F3C6'],
+  no_show: ['No-show', '#8A1C1C', '#FDECEC'],
+  cancelled: ['Cancelled', '#5C5A4E', '#EEECE4']
+};
+const SOURCE = { website: 'Online', phone: 'Phone', walk_in: 'Walk-in', staff: 'Staff', block: 'Blocked' };
+const longDate = (d) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const shortDate = (s) => parseIso(s).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const fullName = (a, b) => [a, b].filter(Boolean).join(' ');
+const isPatient = (a) => a.source !== 'block';
+const active = (a) => a.status !== 'cancelled';
+
+const Mark = ({ size = 40 }) => html`<svg viewBox="0 0 400 400" width=${size} height=${size} aria-hidden="true"><circle cx="200" cy="200" r="185" fill="#C8DA2E"></circle><path d=${HAND_D} fill="#1B3A7A" transform="translate(92 70) scale(1.25) rotate(-12 100 140)"></path><path d=${HAND_D} fill="#5AA9E6" transform="translate(170 140) scale(.95) rotate(22 100 140) translate(200 0) scale(-1 1)"></path></svg>`;
+const Icon = ({ d, size = 18, stroke = 'currentColor', w = 2 }) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke=${stroke} stroke-width=${w} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}></path></svg>`;
+const I = {
+  cal: 'M3 9h18M8 3v4M16 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
+  list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  plus: 'M12 5v14M5 12h14', x: 'M18 6L6 18M6 6l12 12', left: 'M15 18l-6-6 6-6', right: 'M9 18l6-6-6-6',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3', out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+  phone: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z',
+  globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',
+  walk: 'M13 4a1 1 0 1 0 2 0 1 1 0 0 0-2 0M7 21l3-4 2 1 1 3M10 17l1-6 3 2 3 1M11 11l-3 1-1 3',
+  block: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM4.9 4.9l14.2 14.2', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4'
+};
+const srcIcon = (s) => s === 'website' ? I.globe : s === 'phone' ? I.phone : s === 'walk_in' ? I.walk : s === 'block' ? I.block : I.plus;
+
+function Badge({ status }) {
+  const s = STATUS[status] || STATUS.booked;
+  return html`<span class="badge" style=${{ color: s[1], background: s[2] }}>${s[0]}</span>`;
+}
+
+// ───────────────────────────── LOGIN ─────────────────────────────
+function Login({ onIn, recovery, onRecovered }) {
+  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [mode, setMode] = useState(recovery ? 'newpw' : 'login'), [msg, setMsg] = useState('');
+  const submit = async (e) => {
+    e.preventDefault(); setErr(''); setMsg('');
+    if (mode === 'reset') { setBusy(true); try { await api.resetPassword(email); setMsg('If that email belongs to a staff account, a reset link is on its way.'); } catch (x) { setErr('Could not send the reset email. Try again.'); } setBusy(false); return; }
+    if (mode === 'newpw') { if (pw.length < 10) { setErr('Use at least 10 characters.'); return; } setBusy(true); try { await api.updatePassword(pw); setMsg('Password updated. You can sign in now.'); setMode('login'); onRecovered && onRecovered(); } catch (x) { setErr('Could not update the password.'); } setBusy(false); return; }
+    if (!email || !pw) { setErr('Enter your email and password.'); return; }
+    setBusy(true);
+    try { const s = await api.signIn(email, pw); onIn(s); } catch (x) { setErr(x.code === 'BAD_LOGIN' ? 'That email and password don’t match a staff account.' : 'Can’t reach the server. Check your connection and try again.'); setBusy(false); }
+  };
+  return html`
+  <div class="login">
+    <div class="login-art">
+      <svg viewBox="0 0 400 400" aria-hidden="true" class="login-hand"><path d=${HAND_D} fill="#FFFFFF" transform="translate(92 70) scale(1.25) rotate(-12 100 140)"></path></svg>
+      <div style="position:relative;display:flex;align-items:center;gap:12px"><${Mark} size=${48} /><div class="d" style="line-height:1"><div style="font-size:22px;font-weight:800;color:#fff">Orfanos</div><div style="font-size:12px;font-weight:700;letter-spacing:.26em;color:#C8DA2E;margin-top:4px">PEDIATRICS</div></div></div>
+      <div style="position:relative">
+        <div style="font-size:14px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#C8DA2E">Staff portal</div>
+        <h1 class="d" style="margin:14px 0 0;font-size:clamp(44px,5vw,76px);line-height:.95;letter-spacing:-.045em;color:#fff">Every appointment,<br/><span style="color:#C8DA2E">one place.</span></h1>
+      </div>
+      <div style="position:relative;font-size:14px;color:#8C9AB8">Authorized staff only.</div>
+    </div>
+    <div class="login-form-wrap">
+      <form class="login-form" onSubmit=${submit} style="animation:fade .6s cubic-bezier(.22,1,.36,1) both">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:26px;color:#1B3A7A"><${Icon} d=${I.lock} size=${20} /><span style="font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">Secure sign-in</span></div>
+        <h2 class="d" style="margin:0 0 6px;font-size:34px;letter-spacing:-.03em">${mode === 'reset' ? 'Reset password' : mode === 'newpw' ? 'Choose a new password' : 'Welcome back'}</h2>
+        <p style="margin:0 0 26px;color:#4A5468;font-size:15px">${mode === 'reset' ? 'We’ll email you a secure reset link.' : mode === 'newpw' ? 'At least 10 characters.' : 'Sign in to manage appointments.'}</p>
+        ${api.DEMO && mode === 'login' ? html`<div class="note-demo"><strong>Demo mode.</strong> Sign in with <code>demo@orfanos.test</code> / <code>orfanos-demo</code>. Data is stored in this browser only until Supabase is connected.</div>` : null}
+        ${mode !== 'newpw' ? html`<label class="lb" for="em">Email</label><input id="em" class="fi" type="email" autocomplete="username" value=${email} onInput=${(e) => setEmail(e.target.value)} />` : null}
+        ${mode !== 'reset' ? html`<label class="lb" for="pw" style="margin-top:16px">${mode === 'newpw' ? 'New password' : 'Password'}</label>
+        <div style="position:relative"><input id="pw" class="fi" type=${show ? 'text' : 'password'} autocomplete=${mode === 'newpw' ? 'new-password' : 'current-password'} value=${pw} onInput=${(e) => setPw(e.target.value)} style="padding-right:52px" />
+        <button type="button" class="icon-btn" onClick=${() => setShow(!show)} aria-label=${show ? 'Hide password' : 'Show password'} style="position:absolute;right:4px;top:4px"><${Icon} d=${I.eye} /></button></div>` : null}
+        ${err ? html`<div role="alert" class="alert">${err}</div>` : null}
+        ${msg ? html`<div role="status" class="ok">${msg}</div>` : null}
+        <button class="btn-primary lift" type="submit" disabled=${busy} style="width:100%;margin-top:22px;min-height:56px">${busy ? 'Please wait…' : mode === 'reset' ? 'Send reset link' : mode === 'newpw' ? 'Save password' : 'Sign in'}</button>
+        <div style="margin-top:18px;text-align:center">${mode === 'login' ? html`<button type="button" class="link" onClick=${() => { setMode('reset'); setErr(''); }}>Forgot password?</button>` : html`<button type="button" class="link" onClick=${() => { setMode('login'); setErr(''); }}>Back to sign in</button>`}</div>
+        <div style="margin-top:28px;text-align:center;font-size:13px"><a href="index.html" style="color:#4A5468">← Back to website</a></div>
+      </form>
+    </div>
+  </div>`;
+}
+
+// ───────────────────────── NEW / EDIT FORM ─────────────────────────
+const emptyForm = (pre) => Object.assign({ kind: 'phone', location_id: '', appt_date: iso(new Date()), appt_time: '', block_count: 1, patient_status: 'returning', reason: 'well', notes: '', child_first: '', child_last: '', child_dob: '', child_sex: '', insurance: '', member_id: '', allergies: '', guardian_first: '', guardian_last: '', relationship: '', phone: '', email: '', preferred_language: 'en', contact_pref: 'call', staff_notes: '' }, pre || {});
+const fmtPhone = (v) => { const d = String(v).replace(/\D/g, '').slice(0, 10); return d.length > 6 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : d.length > 3 ? '(' + d.slice(0, 3) + ') ' + d.slice(3) : d; };
+
+function SlotPicker({ locs, appts, form, set, ignoreId }) {
+  const loc = locs.find((l) => l.id === form.location_id);
+  const date = form.appt_date ? parseIso(form.appt_date) : null;
+  if (!loc || !date) return html`<div class="muted-box">Choose a clinic and date to see open times.</div>`;
+  const slots = daySlots(loc, date);
+  if (!slots.length) return html`<div class="muted-box">${loc.city} · ${loc.area} is closed on this day.</div>`;
+  const used = (m) => appts.filter((a) => a.id !== ignoreId && active(a) && a.location_id === loc.id && a.appt_date === form.appt_date && toMin(a.appt_time) === m).length;
+  return html`<div class="slot-grid">${slots.map((m) => { const u = used(m), left = loc.capacity - u, sel = form.appt_time === toTime(m);
+    return html`<button type="button" class=${'slot' + (sel ? ' sel' : '') + (left <= 0 ? ' full' : '')} disabled=${left <= 0 && !sel} onClick=${() => set({ appt_time: toTime(m) })}>
+      <span>${fmtT(m)}</span><small>${left <= 0 ? 'Full' : loc.capacity > 1 ? left + ' open' : 'Open'}</small></button>`; })}</div>`;
+}
+
+function ApptForm({ locs, appts, initial, onClose, onSaved, staff }) {
+  const [f, setF] = useState(emptyForm(initial)); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const set = (p) => { setF((x) => Object.assign({}, x, p)); setErr(''); };
+  const inp = (k) => (e) => set({ [k]: e.target.value });
+  const block = f.kind === 'block';
+  const save = async () => {
+    if (!f.location_id || !f.appt_date || !f.appt_time) { setErr('Choose a clinic, date and time.'); return; }
+    if (!block && (!f.child_first.trim() || !f.child_last.trim() || !f.guardian_first.trim() || f.phone.replace(/\D/g, '').length !== 10)) { setErr('Child’s name, parent’s first name and a 10-digit phone are required.'); return; }
+    setBusy(true);
+    try {
+      const base = { source: block ? 'block' : f.kind, status: 'booked', location_id: f.location_id, appt_date: f.appt_date, staff_notes: f.staff_notes || null };
+      if (block) {
+        const loc = locs.find((l) => l.id === f.location_id), slots = daySlots(loc, parseIso(f.appt_date)), start = slots.indexOf(toMin(f.appt_time));
+        const pick = slots.slice(start, start + Math.max(1, +f.block_count || 1));
+        for (const m of pick) await api.createAppointment(Object.assign({}, base, { appt_time: toTime(m), notes: f.notes || 'Blocked' }), staff.id);
+      } else {
+        await api.createAppointment(Object.assign({}, base, { appt_time: f.appt_time, patient_status: f.patient_status, reason: f.reason, notes: f.notes, child_first: f.child_first.trim(), child_last: f.child_last.trim(), child_dob: f.child_dob || null, child_sex: f.child_sex, insurance: f.insurance, member_id: f.member_id, allergies: f.allergies, guardian_first: f.guardian_first.trim(), guardian_last: f.guardian_last.trim(), relationship: f.relationship, phone: f.phone, email: f.email.trim(), preferred_language: f.preferred_language, contact_pref: f.contact_pref, guardian_attested: true }), staff.id);
+      }
+      onSaved(block ? 'Time blocked' : 'Appointment booked for ' + f.child_first.trim());
+    } catch (x) { setErr(x.code === 'SLOT_TAKEN' ? 'That time just filled up. Pick another time.' : x.code === 'NOT_ALLOWED' ? 'Your account isn’t allowed to do that.' : 'Couldn’t save. Check your connection and try again.'); setBusy(false); }
+  };
+  const loc = locs.find((l) => l.id === f.location_id);
+  const maxBlock = loc && f.appt_time ? Math.max(1, daySlots(loc, parseIso(f.appt_date)).filter((m) => m >= toMin(f.appt_time)).length) : 1;
+  return html`
+  <div class="overlay" onClick=${(e) => e.target === e.currentTarget && onClose()}>
+    <div class="modal" role="dialog" aria-modal="true" aria-label="New appointment">
+      <div class="modal-head"><div><div class="eyebrow">Front desk</div><h2 class="d">New appointment</h2></div><button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} d=${I.x} /></button></div>
+      <div class="modal-body">
+        <div class="seg">${[['phone', 'Phone call', I.phone], ['walk_in', 'Walk-in', I.walk], ['block', 'Block time', I.block]].map((k) => html`<button type="button" class=${f.kind === k[0] ? 'on' : ''} onClick=${() => set({ kind: k[0] })}><${Icon} d=${k[2]} size=${16} />${k[1]}</button>`)}</div>
+        ${block ? html`<p class="hint">Blocked time is removed from online booking (lunch, meetings, provider out).</p>` : null}
+        <div class="grid2">
+          <div><label class="lb">Clinic *</label><select class="fi" value=${f.location_id} onChange=${(e) => set({ location_id: e.target.value, appt_time: '' })}><option value="">Select…</option>${locs.filter((l) => l.active).map((l) => html`<option value=${l.id}>${l.city} · ${l.area}</option>`)}</select></div>
+          <div><label class="lb">Date *</label><input class="fi" type="date" value=${f.appt_date} onInput=${(e) => set({ appt_date: e.target.value, appt_time: '' })} /></div>
+        </div>
+        <label class="lb" style="margin-top:16px">Time *</label>
+        <${SlotPicker} locs=${locs} appts=${appts} form=${f} set=${set} />
+        ${block ? html`<div class="grid2" style="margin-top:16px">
+            <div><label class="lb">How many slots</label><input class="fi" type="number" min="1" max=${maxBlock} value=${f.block_count} onInput=${inp('block_count')} /></div>
+            <div><label class="lb">Reason</label><input class="fi" value=${f.notes} onInput=${inp('notes')} placeholder="e.g. Lunch, Dr. out" /></div></div>`
+        : html`
+          <div class="section-title">Visit</div>
+          <div class="grid2">
+            <div><label class="lb">Patient</label><select class="fi" value=${f.patient_status} onChange=${inp('patient_status')}><option value="returning">Returning patient</option><option value="new">New patient</option></select></div>
+            <div><label class="lb">Reason</label><select class="fi" value=${f.reason} onChange=${inp('reason')}>${REASONS.map((r) => html`<option value=${r[0]}>${r[1]}</option>`)}</select></div>
+          </div>
+          <label class="lb" style="margin-top:14px">Notes from family</label><textarea class="fi" rows="2" value=${f.notes} onInput=${inp('notes')}></textarea>
+          <div class="section-title">Child</div>
+          <div class="grid2">
+            <div><label class="lb">First name *</label><input class="fi" value=${f.child_first} onInput=${inp('child_first')} /></div>
+            <div><label class="lb">Last name *</label><input class="fi" value=${f.child_last} onInput=${inp('child_last')} /></div>
+            <div><label class="lb">Date of birth</label><input class="fi" type="date" max=${iso(new Date())} value=${f.child_dob} onInput=${inp('child_dob')} /></div>
+            <div><label class="lb">Sex</label><select class="fi" value=${f.child_sex} onChange=${inp('child_sex')}><option value="">—</option><option value="f">Female</option><option value="m">Male</option><option value="x">Prefer not to say</option></select></div>
+            <div><label class="lb">Insurance</label><select class="fi" value=${f.insurance} onChange=${inp('insurance')}><option value="">—</option>${PLANS.map((p) => html`<option value=${p}>${p}</option>`)}<option value="other">Other plan</option><option value="self">No insurance / self-pay</option></select></div>
+            <div><label class="lb">Member ID</label><input class="fi" value=${f.member_id} onInput=${inp('member_id')} /></div>
+          </div>
+          <label class="lb" style="margin-top:14px">Allergies / conditions</label><input class="fi" value=${f.allergies} onInput=${inp('allergies')} />
+          <div class="section-title">Parent / guardian</div>
+          <div class="grid2">
+            <div><label class="lb">First name *</label><input class="fi" value=${f.guardian_first} onInput=${inp('guardian_first')} /></div>
+            <div><label class="lb">Last name</label><input class="fi" value=${f.guardian_last} onInput=${inp('guardian_last')} /></div>
+            <div><label class="lb">Phone *</label><input class="fi" type="tel" value=${f.phone} onInput=${(e) => set({ phone: fmtPhone(e.target.value) })} placeholder="(956) 555-0123" /></div>
+            <div><label class="lb">Email</label><input class="fi" type="email" value=${f.email} onInput=${inp('email')} /></div>
+            <div><label class="lb">Relationship</label><select class="fi" value=${f.relationship} onChange=${inp('relationship')}><option value="">—</option>${RELATIONSHIPS.map((r) => html`<option value=${r[0]}>${r[1]}</option>`)}</select></div>
+            <div><label class="lb">Language</label><select class="fi" value=${f.preferred_language} onChange=${inp('preferred_language')}><option value="en">English</option><option value="es">Español</option></select></div>
+          </div>`}
+        <label class="lb" style="margin-top:16px">Internal staff note</label><input class="fi" value=${f.staff_notes} onInput=${inp('staff_notes')} placeholder="Only visible to staff" />
+        ${err ? html`<div role="alert" class="alert">${err}</div>` : null}
+      </div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${onClose}>Cancel</button><button class="btn-primary lift" disabled=${busy} onClick=${save}>${busy ? 'Saving…' : block ? 'Block time' : 'Book appointment'}</button></div>
+    </div>
+  </div>`;
+}
+
+// ───────────────────────────── DRAWER ─────────────────────────────
+function Drawer({ appt, locs, appts, onClose, onChanged, staff }) {
+  const [notes, setNotes] = useState(appt.staff_notes || ''); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
+  const [resched, setResched] = useState(null); const [confirmCancel, setConfirmCancel] = useState(false);
+  useEffect(() => { setNotes(appt.staff_notes || ''); setResched(null); setConfirmCancel(false); setErr(''); }, [appt.id]);
+  const loc = locs.find((l) => l.id === appt.location_id) || {};
+  const doUpdate = async (patch, label) => {
+    setBusy(label); setErr('');
+    try { await api.updateAppointment(appt.id, patch, staff.id); onChanged(label); setResched(null); setConfirmCancel(false); }
+    catch (x) { setErr(x.code === 'SLOT_TAKEN' ? 'That time is full. Choose another.' : 'Couldn’t save. Try again.'); }
+    setBusy('');
+  };
+  const block = !isPatient(appt);
+  const Row = ({ k, v }) => v ? html`<div class="kv"><span>${k}</span><strong>${v}</strong></div>` : null;
+  return html`
+  <div class="overlay right" onClick=${(e) => e.target === e.currentTarget && onClose()}>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Appointment details">
+      <div class="drawer-head">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
+          <div><div class="eyebrow" style="color:#C8DA2E">${block ? 'Blocked time' : 'Appointment · #' + appt.code}</div>
+          <h2 class="d" style="margin:8px 0 6px;font-size:32px;letter-spacing:-.03em;line-height:1.05">${block ? (appt.notes || 'Blocked') : fullName(appt.child_first, appt.child_last)}</h2>
+          <div style="color:#B9C4DE;font-size:15px">${shortDate(appt.appt_date)} · ${fmtT(toMin(appt.appt_time))} · ${loc.city} ${loc.area}</div></div>
+          <button class="icon-btn dark" onClick=${onClose} aria-label="Close"><${Icon} d=${I.x} /></button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><${Badge} status=${appt.status} /><span class="badge" style="background:rgba(255,255,255,.1);color:#fff"><${Icon} d=${srcIcon(appt.source)} size=${13} /> ${SOURCE[appt.source]}</span>${appt.patient_status ? html`<span class="badge" style="background:rgba(200,218,46,.16);color:#C8DA2E">${appt.patient_status === 'new' ? 'New patient' : 'Returning'}</span>` : null}</div>
+      </div>
+      <div class="drawer-body">
+        ${appt.status !== 'cancelled' ? html`<div class="actions">
+          ${!block && appt.status !== 'checked_in' && appt.status !== 'completed' ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'checked_in' }, 'Checked in')}>Check in</button>` : null}
+          ${!block && appt.status !== 'completed' ? html`<button class="act lime" disabled=${!!busy} onClick=${() => doUpdate({ status: 'completed' }, 'Marked complete')}>Complete</button>` : null}
+          ${!block && appt.status === 'booked' ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'no_show' }, 'Marked no-show')}>No-show</button>` : null}
+          ${appt.status !== 'booked' && !block ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'booked' }, 'Reset to booked')}>Undo</button>` : null}
+          <button class="act" disabled=${!!busy} onClick=${() => setResched({ location_id: appt.location_id, appt_date: appt.appt_date, appt_time: appt.appt_time })}>Reschedule</button>
+          <button class="act danger" disabled=${!!busy} onClick=${() => setConfirmCancel(true)}>${block ? 'Remove block' : 'Cancel'}</button>
+        </div>` : html`<div class="actions"><button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'booked' }, 'Restored')}>Restore appointment</button></div>`}
+        ${confirmCancel ? html`<div class="confirm"><div><strong>${block ? 'Remove this block?' : 'Cancel this appointment?'}</strong><div style="font-size:14px;color:#6B3A00;margin-top:2px">The time opens up for online booking again. ${block ? '' : 'Let the family know.'}</div></div><div style="display:flex;gap:8px"><button class="act" onClick=${() => setConfirmCancel(false)}>Keep</button><button class="act danger solid" onClick=${() => doUpdate({ status: 'cancelled' }, block ? 'Block removed' : 'Appointment cancelled')}>Yes, ${block ? 'remove' : 'cancel'}</button></div></div>` : null}
+        ${resched ? html`<div class="resched"><div class="section-title" style="margin-top:0">Reschedule</div>
+          <div class="grid2"><div><label class="lb">Clinic</label><select class="fi" value=${resched.location_id} onChange=${(e) => setResched(Object.assign({}, resched, { location_id: e.target.value, appt_time: '' }))}>${locs.map((l) => html`<option value=${l.id}>${l.city} · ${l.area}</option>`)}</select></div>
+          <div><label class="lb">Date</label><input class="fi" type="date" value=${resched.appt_date} onInput=${(e) => setResched(Object.assign({}, resched, { appt_date: e.target.value, appt_time: '' }))} /></div></div>
+          <div style="margin-top:12px"><${SlotPicker} locs=${locs} appts=${appts} form=${resched} set=${(p) => setResched(Object.assign({}, resched, p))} ignoreId=${appt.id} /></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="act" onClick=${() => setResched(null)}>Close</button><button class="act lime" disabled=${!resched.appt_time || !!busy} onClick=${() => doUpdate(resched, 'Rescheduled')}>Save new time</button></div></div>` : null}
+        ${err ? html`<div role="alert" class="alert">${err}</div>` : null}
+        ${block ? null : html`
+          <div class="section-title">Visit</div>
+          <${Row} k="Reason" v=${reasonName(appt.reason)} /><${Row} k="Clinic" v=${loc.address} /><${Row} k="Provider" v="First available" />
+          ${appt.notes ? html`<div class="quote">${appt.notes}</div>` : null}
+          <div class="section-title">Patient</div>
+          <${Row} k="Name" v=${fullName(appt.child_first, appt.child_last)} />
+          <${Row} k="Date of birth" v=${appt.child_dob ? parseIso(appt.child_dob).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' + ageText(appt.child_dob) : ''} />
+          <${Row} k="Sex" v=${{ f: 'Female', m: 'Male', x: 'Prefer not to say' }[appt.child_sex]} />
+          <${Row} k="Allergies / conditions" v=${appt.allergies} /><${Row} k="Previous pediatrician" v=${appt.prev_pediatrician} />
+          <div class="section-title">Insurance</div>
+          <${Row} k="Plan" v=${insuranceName(appt.insurance) || '—'} /><${Row} k="Member ID" v=${appt.member_id} />
+          <div class="section-title">Parent / guardian</div>
+          <${Row} k="Name" v=${fullName(appt.guardian_first, appt.guardian_last)} /><${Row} k="Relationship" v=${relationshipName(appt.relationship)} />
+          ${appt.phone ? html`<div class="kv"><span>Phone</span><a href=${'tel:' + appt.phone.replace(/\D/g, '')}><strong>${appt.phone}</strong></a></div>` : null}
+          ${appt.email ? html`<div class="kv"><span>Email</span><a href=${'mailto:' + appt.email}><strong>${appt.email}</strong></a></div>` : null}
+          <${Row} k="Language" v=${appt.preferred_language === 'es' ? 'Español' : 'English'} /><${Row} k="Contact by" v=${{ text: 'Text', call: 'Call', email: 'Email' }[appt.contact_pref]} />
+          <${Row} k="Text reminders" v=${appt.sms_reminders ? 'Yes' : 'No'} /><${Row} k="Guardian confirmed" v=${appt.guardian_attested ? 'Yes' : ''} />`}
+        <div class="section-title">Staff notes</div>
+        <textarea class="fi" rows="3" value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Visible to staff only"></textarea>
+        <div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="act" disabled=${notes === (appt.staff_notes || '') || !!busy} onClick=${() => doUpdate({ staff_notes: notes }, 'Note saved')}>Save note</button></div>
+        <div class="meta">Booked ${new Date(appt.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} via ${SOURCE[appt.source]}${appt.updated_at && appt.updated_at !== appt.created_at ? ' · Updated ' + new Date(appt.updated_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</div>
+      </div>
+    </aside>
+  </div>`;
+}
+
+// ───────────────────────────── SCHEDULE ─────────────────────────────
+function Schedule({ locs, appts, date, setDate, locFilter, newIds, open, add, showCancelled }) {
+  const d = parseIso(date), shown = locs.filter((l) => l.active && (locFilter === 'all' || l.id === locFilter));
+  const dayAppts = appts.filter((a) => a.appt_date === date && (locFilter === 'all' || a.location_id === locFilter));
+  const pts = dayAppts.filter((a) => active(a) && isPatient(a));
+  const totalSlots = shown.reduce((s, l) => s + daySlots(l, d).length * l.capacity, 0);
+  const usedSlots = dayAppts.filter(active).length;
+  const times = [...new Set(shown.flatMap((l) => daySlots(l, d)))].sort((a, b) => a - b);
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes(), isToday = date === iso(new Date());
+  const kpis = [['Patients', pts.length, '#0B1633', '#C8DA2E'], ['Booked online', pts.filter((a) => a.source === 'website').length, '#FFFFFF', '#0B1633'], ['Phone & walk-in', pts.filter((a) => a.source === 'phone' || a.source === 'walk_in').length, '#FFFFFF', '#0B1633'], ['New patients', pts.filter((a) => a.patient_status === 'new').length, '#FFFFFF', '#0B1633'], ['Open slots left', Math.max(0, totalSlots - usedSlots), '#D8EBFA', '#0B1633']];
+  return html`
+  <div>
+    <div class="day-nav">
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="icon-btn" aria-label="Previous day" onClick=${() => setDate(iso(addDays(d, -1)))}><${Icon} d=${I.left} /></button>
+        <button class="icon-btn" aria-label="Next day" onClick=${() => setDate(iso(addDays(d, 1)))}><${Icon} d=${I.right} /></button>
+        <h2 class="d" style="margin:0 0 0 8px;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">${isToday ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'long' })}<span style="color:#8A8676;font-weight:600"> · ${d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</span></h2>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">${!isToday ? html`<button class="btn-ghost sm" onClick=${() => setDate(iso(new Date()))}>Jump to today</button>` : null}<input class="fi" type="date" value=${date} onInput=${(e) => e.target.value && setDate(e.target.value)} style="width:auto;min-height:44px" aria-label="Pick date" /></div>
+    </div>
+    <div class="kpis">${kpis.map((k) => html`<div class="kpi" style=${{ background: k[2], color: k[3] }}><div class="kpi-n d">${k[1]}</div><div class="kpi-l">${k[0]}</div></div>`)}</div>
+    ${!times.length ? html`<div class="empty"><div class="d" style="font-size:28px;font-weight:800">All clinics closed</div><div style="color:#4A5468;margin-top:6px">${shown.length === 1 ? shown[0].city + ' · ' + shown[0].area + ' is' : 'Every clinic is'} closed on this day.</div></div>` : html`
+    <div class="sched-wrap">
+      <table class="sched">
+        <thead><tr><th style="width:96px"></th>${shown.map((l) => html`<th><div class="d" style="font-size:18px;font-weight:800">${l.city}</div><div style="font-weight:500;color:#4A5468;font-size:13px">${l.area}</div></th>`)}</tr></thead>
+        <tbody>${times.map((m) => html`<tr class=${isToday && m <= nowMin && nowMin < m + 30 ? 'now' : ''}>
+          <td class="t">${fmtT(m)}</td>
+          ${shown.map((l) => { const open_ = daySlots(l, d).includes(m); const here = dayAppts.filter((a) => a.location_id === l.id && toMin(a.appt_time) === m && (showCancelled || active(a))); const left = l.capacity - here.filter(active).length;
+            return html`<td class=${open_ ? '' : 'closed'}>
+              ${here.map((a) => html`<button class=${'chip st-' + a.status + (isPatient(a) ? '' : ' blk') + (newIds.has(a.id) ? ' is-new' : '')} onClick=${() => open(a)}>
+                ${isPatient(a) ? html`<span class="chip-top"><strong>${fullName(a.child_first, a.child_last)}</strong>${newIds.has(a.id) ? html`<em>NEW</em>` : null}</span><span class="chip-sub"><${Icon} d=${srcIcon(a.source)} size=${12} /> ${reasonName(a.reason)}${a.child_dob ? ' · ' + ageText(a.child_dob) : ''}${a.patient_status === 'new' ? ' · New' : ''}</span>` : html`<span class="chip-top"><${Icon} d=${I.block} size=${13} /> <strong>${a.notes || 'Blocked'}</strong></span>`}
+              </button>`)}
+              ${open_ && left > 0 ? html`<button class="add" onClick=${() => add({ location_id: l.id, appt_date: date, appt_time: toTime(m) })} aria-label=${'Add at ' + fmtT(m) + ' ' + l.city}><${Icon} d=${I.plus} size=${14} /> ${here.length ? 'Add' : 'Open'}</button>` : null}
+            </td>`; })}
+        </tr>`)}</tbody>
+      </table>
+    </div>`}
+  </div>`;
+}
+
+// ───────────────────────────── LIST ─────────────────────────────
+function List({ locs, appts, locFilter, search, newIds, open }) {
+  const t = iso(new Date());
+  const [from, setFrom] = useState(t), [to, setTo] = useState(iso(addDays(new Date(), 30))), [st, setSt] = useState('active'), [src, setSrc] = useState('all');
+  const q = search.trim().toLowerCase();
+  const rows = appts.filter((a) => isPatient(a) && a.appt_date >= from && a.appt_date <= to && (locFilter === 'all' || a.location_id === locFilter)
+    && (st === 'all' || (st === 'active' ? active(a) : a.status === st)) && (src === 'all' || a.source === src)
+    && (!q || [a.child_first, a.child_last, a.guardian_first, a.guardian_last, a.phone, a.email, a.code, a.member_id].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => (a.appt_date + a.appt_time).localeCompare(b.appt_date + b.appt_time));
+  const locName = (id) => { const l = locs.find((x) => x.id === id); return l ? l.city + ' · ' + l.area : id; };
+  const csv = () => {
+    const cols = ['code', 'appt_date', 'appt_time', 'location', 'status', 'source', 'patient_status', 'reason', 'child_first', 'child_last', 'child_dob', 'insurance', 'member_id', 'guardian_first', 'guardian_last', 'relationship', 'phone', 'email', 'preferred_language', 'notes', 'staff_notes', 'created_at'];
+    const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const body = [cols.join(',')].concat(rows.map((a) => cols.map((c) => esc(c === 'location' ? locName(a.location_id) : c === 'reason' ? reasonName(a.reason) : a[c])).join(','))).join('\n');
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/csv' })); const el = document.createElement('a'); el.href = url; el.download = 'orfanos-appointments-' + from + '-to-' + to + '.csv'; el.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return html`
+  <div>
+    <div class="list-head">
+      <h2 class="d" style="margin:0;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Appointments <span style="color:#8A8676;font-weight:600">· ${rows.length}</span></h2>
+      <button class="btn-ghost sm" onClick=${csv} disabled=${!rows.length}><${Icon} d=${I.download} size=${16} /> Export CSV</button>
+    </div>
+    <div class="filters">
+      <div><label class="lb">From</label><input class="fi" type="date" value=${from} onInput=${(e) => setFrom(e.target.value)} /></div>
+      <div><label class="lb">To</label><input class="fi" type="date" value=${to} onInput=${(e) => setTo(e.target.value)} /></div>
+      <div><label class="lb">Status</label><select class="fi" value=${st} onChange=${(e) => setSt(e.target.value)}><option value="active">All active</option><option value="all">Everything</option>${Object.keys(STATUS).map((k) => html`<option value=${k}>${STATUS[k][0]}</option>`)}</select></div>
+      <div><label class="lb">Booked via</label><select class="fi" value=${src} onChange=${(e) => setSrc(e.target.value)}><option value="all">Any</option><option value="website">Online</option><option value="phone">Phone</option><option value="walk_in">Walk-in</option></select></div>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead><tr><th>When</th><th>Patient</th><th>Clinic</th><th>Reason</th><th>Guardian</th><th>Via</th><th>Status</th></tr></thead>
+        <tbody>${rows.length ? rows.map((a) => html`<tr onClick=${() => open(a)} class=${newIds.has(a.id) ? 'is-new' : ''} tabindex="0" onKeyDown=${(e) => e.key === 'Enter' && open(a)}>
+          <td><strong>${shortDate(a.appt_date)}</strong><div class="sub">${fmtT(toMin(a.appt_time))}</div></td>
+          <td><strong>${fullName(a.child_first, a.child_last)}</strong>${newIds.has(a.id) ? html` <em class="newtag">NEW</em>` : null}<div class="sub">${a.child_dob ? ageText(a.child_dob) : ''}${a.patient_status === 'new' ? ' · New patient' : ''}</div></td>
+          <td>${locName(a.location_id)}</td><td>${reasonName(a.reason)}</td>
+          <td>${fullName(a.guardian_first, a.guardian_last)}<div class="sub">${a.phone || ''}</div></td>
+          <td><span class="via"><${Icon} d=${srcIcon(a.source)} size=${14} /> ${SOURCE[a.source]}</span></td>
+          <td><${Badge} status=${a.status} /></td></tr>`) : html`<tr><td colspan="7" style="text-align:center;padding:48px;color:#4A5468">No appointments match these filters.</td></tr>`}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+// ───────────────────────────── SETTINGS ─────────────────────────────
+function Settings({ locs, reload, toast }) {
+  const [draft, setDraft] = useState(() => Object.fromEntries(locs.map((l) => [l.id, { capacity: l.capacity, booking_days: l.booking_days, active: l.active }])));
+  const save = async (id) => { try { await api.updateLocation(id, { capacity: +draft[id].capacity, booking_days: +draft[id].booking_days, active: !!draft[id].active }); toast('Clinic settings saved'); reload(); } catch (x) { toast('Couldn’t save settings', true); } };
+  const set = (id, k, v) => setDraft(Object.assign({}, draft, { [id]: Object.assign({}, draft[id], { [k]: v }) }));
+  return html`<div>
+    <h2 class="d" style="margin:0 0 6px;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Clinic settings</h2>
+    <p style="margin:0 0 24px;color:#4A5468;max-width:640px">“Patients per time slot” controls how many families can book the same time (roughly, providers seeing patients at once). Hours are set in the database (see README).</p>
+    <div class="set-grid">${locs.map((l) => html`<div class="set-card">
+      <div class="d" style="font-size:24px;font-weight:800">${l.city}</div><div style="color:#4A5468;font-size:14px;margin:2px 0 18px">${l.area} · ${l.address}</div>
+      <label class="lb">Patients per time slot</label><input class="fi" type="number" min="1" max="20" value=${draft[l.id].capacity} onInput=${(e) => set(l.id, 'capacity', e.target.value)} />
+      <label class="lb" style="margin-top:14px">Online booking window (days ahead)</label><input class="fi" type="number" min="1" max="120" value=${draft[l.id].booking_days} onInput=${(e) => set(l.id, 'booking_days', e.target.value)} />
+      <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-weight:600;cursor:pointer"><input type="checkbox" checked=${draft[l.id].active} onChange=${() => set(l.id, 'active', !draft[l.id].active)} style="width:20px;height:20px;accent-color:#1B3A7A" /> Accept online bookings</label>
+      <button class="btn-primary sm lift" style="margin-top:18px" onClick=${() => save(l.id)}>Save</button>
+    </div>`)}</div>
+    ${api.DEMO ? html`<div class="note-demo" style="margin-top:28px">Demo mode: <button class="link" onClick=${() => { api.resetDemo(); location.reload(); }}>reset demo data</button></div>` : null}
+  </div>`;
+}
+
+// ───────────────────────────── PORTAL ─────────────────────────────
+function Portal({ staff, onOut }) {
+  const [locs, setLocs] = useState([]), [appts, setAppts] = useState([]), [loading, setLoading] = useState(true), [loadErr, setLoadErr] = useState('');
+  const [view, setView] = useState('schedule'), [date, setDate] = useState(iso(new Date())), [locFilter, setLocFilter] = useState('all'), [search, setSearch] = useState('');
+  const [sel, setSel] = useState(null), [adding, setAdding] = useState(null), [toasts, setToasts] = useState([]), [newIds, setNewIds] = useState(new Set()), [live, setLive] = useState(false), [showCancelled, setShowCancelled] = useState(false);
+  const toast = useCallback((msg, bad) => { const id = Math.random(); setToasts((t) => t.concat({ id, msg, bad })); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000); }, []);
+  const load = useCallback(async () => {
+    try {
+      const [l, a] = await Promise.all([api.allLocations(), api.listAppointments(iso(addDays(new Date(), -60)), iso(addDays(new Date(), 180)))]);
+      setLocs(l); setAppts(a); setLoadErr('');
+    } catch (x) { setLoadErr(x.code === 'NOT_ALLOWED' ? 'Your account doesn’t have access to appointments.' : 'Couldn’t load appointments. Check your connection.'); }
+    setLoading(false);
+  }, []);
+  useEffect(() => { load(); }, []);
+  // live updates
+  const locsRef = useRef(locs); locsRef.current = locs;
+  useEffect(() => {
+    let unsub = null, alive = true;
+    api.subscribe((evt) => {
+      if (!evt || !evt.row) return;
+      setAppts((list) => { const i = list.findIndex((x) => x.id === evt.row.id); if (i >= 0) { const c = list.slice(); c[i] = Object.assign({}, c[i], evt.row); return c; } return list.concat(evt.row); });
+      setSel((s) => s && s.id === evt.row.id ? Object.assign({}, s, evt.row) : s);
+      if (evt.type === 'INSERT' && evt.row.source === 'website') {
+        setNewIds((s) => new Set(s).add(evt.row.id));
+        const l = locsRef.current.find((x) => x.id === evt.row.location_id);
+        toast('New online booking · ' + fullName(evt.row.child_first, (evt.row.child_last || '').slice(0, 1) + '.') + ' · ' + shortDate(evt.row.appt_date) + ' ' + fmtT(toMin(evt.row.appt_time)) + (l ? ' · ' + l.city : ''));
+      }
+    }).then((u) => { if (alive) { unsub = u; setLive(true); } else u(); });
+    return () => { alive = false; unsub && unsub(); };
+  }, []);
+  // auto sign-out when idle
+  useEffect(() => {
+    let t; const reset = () => { clearTimeout(t); t = setTimeout(() => onOut('idle'), ADMIN_IDLE_MINUTES * 60e3); };
+    const ev = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart']; ev.forEach((e) => window.addEventListener(e, reset, { passive: true })); reset();
+    return () => { clearTimeout(t); ev.forEach((e) => window.removeEventListener(e, reset)); };
+  }, []);
+  const openAppt = (a) => { setSel(a); if (newIds.has(a.id)) { const s = new Set(newIds); s.delete(a.id); setNewIds(s); } };
+  const changed = async (msg) => { toast(msg); await load(); setSel((s) => s && appts.find((x) => x.id === s.id) ? s : s); };
+  useEffect(() => { if (sel) { const f = appts.find((x) => x.id === sel.id); if (f && f !== sel) setSel(f); } }, [appts]);
+  const todayCount = appts.filter((a) => a.appt_date === iso(new Date()) && active(a) && isPatient(a)).length;
+  const nav = [['schedule', 'Schedule', I.cal], ['list', 'Appointments', I.list], ['settings', 'Clinic settings', I.gear]];
+  return html`
+  <div class="shell">
+    <aside class="side">
+      <div style="display:flex;align-items:center;gap:10px;padding:4px 6px 26px"><${Mark} size=${40} /><div class="d" style="line-height:1"><div style="font-size:18px;font-weight:800">Orfanos</div><div style="font-size:10px;font-weight:700;letter-spacing:.26em;color:#C8DA2E;margin-top:3px">STAFF PORTAL</div></div></div>
+      <button class="btn-primary lift" style="width:100%;margin-bottom:22px" onClick=${() => setAdding({ location_id: locFilter !== 'all' ? locFilter : '', appt_date: date })}><${Icon} d=${I.plus} size=${18} /> New appointment</button>
+      <nav class="side-nav">${nav.map((n) => html`<button class=${view === n[0] ? 'on' : ''} onClick=${() => setView(n[0])}><${Icon} d=${n[2]} />${n[1]}${n[0] === 'schedule' && todayCount ? html`<span class="count">${todayCount}</span>` : null}</button>`)}</nav>
+      <div style="margin-top:auto">
+        <div class="live"><span class=${'dot' + (live ? ' on' : '')}></span>${live ? 'Live updates on' : 'Connecting…'}</div>
+        <div class="me"><div class="avatar d">${(staff.name || staff.email || '?').slice(0, 1).toUpperCase()}</div><div style="min-width:0"><div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${staff.name || 'Staff'}</div><div style="font-size:12px;color:#8C9AB8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${staff.email}</div></div>
+        <button class="icon-btn dark" aria-label="Sign out" title="Sign out" onClick=${() => onOut()}><${Icon} d=${I.out} /></button></div>
+      </div>
+    </aside>
+    <main class="main">
+      ${api.DEMO ? html`<div class="note-demo" style="margin-bottom:18px"><strong>Demo mode</strong> — data lives in this browser. Open the public site in another tab and book an appointment to watch it appear here live.</div>` : null}
+      <div class="topbar">
+        <div class="pills">${[['all', 'All clinics']].concat(locs.filter((l) => l.active).map((l) => [l.id, l.city + ' · ' + l.area])).map((p) => html`<button class=${locFilter === p[0] ? 'on' : ''} onClick=${() => setLocFilter(p[0])}>${p[1]}</button>`)}</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          ${view === 'schedule' ? html`<label style="display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600;cursor:pointer"><input type="checkbox" checked=${showCancelled} onChange=${() => setShowCancelled(!showCancelled)} style="accent-color:#1B3A7A;width:18px;height:18px" /> Show cancelled</label>` : null}
+          <div class="search"><${Icon} d=${I.search} size=${17} /><input placeholder="Search name, phone, #code" value=${search} onInput=${(e) => { setSearch(e.target.value); if (e.target.value && view !== 'list') setView('list'); }} aria-label="Search appointments" /></div>
+        </div>
+      </div>
+      ${loading ? html`<div class="empty">Loading appointments…</div>` : loadErr ? html`<div class="alert">${loadErr}</div>`
+        : view === 'schedule' ? html`<${Schedule} locs=${locs} appts=${appts} date=${date} setDate=${setDate} locFilter=${locFilter} newIds=${newIds} open=${openAppt} add=${(p) => setAdding(p)} showCancelled=${showCancelled} />`
+        : view === 'list' ? html`<${List} locs=${locs} appts=${appts} locFilter=${locFilter} search=${search} newIds=${newIds} open=${openAppt} />`
+        : html`<${Settings} locs=${locs} reload=${load} toast=${toast} />`}
+    </main>
+    ${sel ? html`<${Drawer} appt=${sel} locs=${locs} appts=${appts} staff=${staff} onClose=${() => setSel(null)} onChanged=${changed} />` : null}
+    ${adding ? html`<${ApptForm} locs=${locs} appts=${appts} initial=${adding} staff=${staff} onClose=${() => setAdding(null)} onSaved=${(m) => { setAdding(null); changed(m); }} />` : null}
+    <div class="toasts" aria-live="polite">${toasts.map((t) => html`<div class=${'toast' + (t.bad ? ' bad' : '')}>${t.msg}</div>`)}</div>
+  </div>`;
+}
+
+// ───────────────────────────── ROOT ─────────────────────────────
+function App() {
+  const [state, setState] = useState({ phase: 'checking', staff: null, note: '' });
+  const [recovery, setRecovery] = useState(false);
+  const enter = async (session, note) => {
+    if (!session) { setState({ phase: 'login', staff: null, note: note || '' }); return; }
+    const prof = await api.getStaffProfile(session);
+    if (!prof) { setState({ phase: 'denied', staff: session, note: '' }); return; }
+    setState({ phase: 'in', staff: { id: session.id, email: session.email, name: prof.full_name, role: prof.role }, note: '' });
+  };
+  useEffect(() => { api.onPasswordRecovery(() => { setRecovery(true); setState({ phase: 'login', staff: null, note: '' }); }); api.getSession().then((s) => enter(s)); }, []);
+  const out = async (why) => { await api.signOut(); setState({ phase: 'login', staff: null, note: why === 'idle' ? 'You were signed out after ' + ADMIN_IDLE_MINUTES + ' minutes of inactivity.' : '' }); };
+  if (state.phase === 'checking') return html`<div class="center"><${Mark} size=${64} /></div>`;
+  if (state.phase === 'denied') return html`<div class="center" style="flex-direction:column;gap:14px;text-align:center;padding:24px"><${Mark} size=${56} /><h2 class="d" style="margin:8px 0 0;font-size:30px">No portal access</h2><p style="color:#4A5468;max-width:420px;margin:0">${state.staff.email} isn’t on the staff list yet. Ask an administrator to add you.</p><button class="btn-primary" onClick=${() => out()}>Sign out</button></div>`;
+  if (state.phase === 'login') return html`<div>${state.note ? html`<div class="banner">${state.note}</div>` : null}<${Login} onIn=${(s) => enter(s)} recovery=${recovery} onRecovered=${() => setRecovery(false)} /></div>`;
+  return html`<${Portal} staff=${state.staff} onOut=${out} />`;
+}
+
+render(h(App, {}), document.getElementById('app'));

@@ -1,0 +1,200 @@
+// Data layer. Talks to Supabase when configured; otherwise uses a
+// browser-only DEMO backend (localStorage) so the site can be tried
+// end-to-end before the database is connected.
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { DEFAULT_LOCATIONS, daySlots, iso, addDays, toTime, toMin, parseIso } from './shared.js';
+
+export const DEMO = !SUPABASE_URL || SUPABASE_URL.startsWith('YOUR_') || !SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.startsWith('YOUR_');
+
+let _sb = null;
+async function sb() {
+  if (!_sb) {
+    const { createClient } = await import('@supabase/supabase-js');
+    _sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'orfanos-staff-session' } });
+  }
+  return _sb;
+}
+
+// Turn a Postgres / RPC error into one of our short codes
+function code(err) {
+  const m = String((err && (err.message || err.details || err.hint)) || err || '');
+  for (const c of ['SLOT_TAKEN', 'BAD_TIME', 'BAD_INPUT', 'BAD_LOCATION']) if (m.includes(c)) return c;
+  if (/JWT|not authorized|permission|row-level/i.test(m)) return 'NOT_ALLOWED';
+  return 'NETWORK';
+}
+const fail = (c) => { const e = new Error(c); e.code = c; throw e; };
+
+// ───────────────────────── DEMO backend ─────────────────────────
+const DKEY = 'orfanos_demo_appointments_v1', DLOC = 'orfanos_demo_locations_v1', DSESS = 'orfanos_demo_session';
+const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('orfanos-demo') : null;
+const dLocs = () => { try { return JSON.parse(localStorage.getItem(DLOC)) || DEFAULT_LOCATIONS; } catch (e) { return DEFAULT_LOCATIONS; } };
+const dSave = (rows, evt) => { localStorage.setItem(DKEY, JSON.stringify(rows)); if (bc && evt) bc.postMessage(evt); };
+function dRows() {
+  let rows = null;
+  try { rows = JSON.parse(localStorage.getItem(DKEY)); } catch (e) {}
+  if (rows) return rows;
+  // Seed a few sample appointments so the admin portal isn't empty
+  const today = new Date(), mk = (dayOff, locId, min, extra) => {
+    const loc = DEFAULT_LOCATIONS.find((l) => l.id === locId); let d = addDays(today, dayOff);
+    while (!daySlots(loc, d).length) d = addDays(d, 1);
+    const slots = daySlots(loc, d); const m = slots.includes(min) ? min : slots[Math.min(slots.length - 1, 2)];
+    return Object.assign({ id: crypto.randomUUID(), code: Math.random().toString(36).slice(2, 8).toUpperCase(), created_at: new Date(Date.now() - 3600e3 * (5 + dayOff)).toISOString(), updated_at: new Date().toISOString(), status: 'booked', location_id: locId, appt_date: iso(d), appt_time: toTime(m), preferred_language: 'en', contact_pref: 'text', guardian_attested: true, sms_reminders: true }, extra);
+  };
+  rows = [
+    mk(0, 'trenton', 600, { source: 'website', patient_status: 'returning', reason: 'well', child_first: 'Sofia', child_last: 'Ramirez', child_dob: '2019-05-14', child_sex: 'f', insurance: 'Superior Health', member_id: 'SH-204331', guardian_first: 'Elena', guardian_last: 'Ramirez', relationship: 'mother', phone: '(956) 555-0141', email: 'elena.r@example.com', preferred_language: 'es' }),
+    mk(0, 'trenton', 690, { source: 'phone', patient_status: 'new', reason: 'sick', notes: 'Fever since last night, 101°F', child_first: 'Mateo', child_last: 'Garza', child_dob: '2022-01-03', child_sex: 'm', insurance: 'UHC Texas CHIP', guardian_first: 'Luis', guardian_last: 'Garza', relationship: 'father', phone: '(956) 555-0177', email: 'lgarza@example.com' }),
+    mk(0, 'mission', 570, { source: 'website', patient_status: 'returning', reason: 'vacc', child_first: 'Ava', child_last: 'Trevino', child_dob: '2020-09-21', child_sex: 'f', insurance: 'Aetna', guardian_first: 'Marisol', guardian_last: 'Trevino', relationship: 'mother', phone: '(956) 555-0102', email: 'marisol.t@example.com' }),
+    mk(0, 'pharr', 840, { source: 'block', notes: 'Staff meeting', status: 'booked' }),
+    mk(1, 'fm2812', 600, { source: 'website', patient_status: 'new', reason: 'phys', notes: 'Needs UIL sports form', child_first: 'Diego', child_last: 'Salinas', child_dob: '2011-02-11', child_sex: 'm', insurance: 'BCBS', member_id: 'BCX99812', guardian_first: 'Ana', guardian_last: 'Salinas', relationship: 'mother', phone: '(956) 555-0190', email: 'ana.salinas@example.com' }),
+    mk(1, 'trenton', 960, { source: 'walk_in', patient_status: 'returning', reason: 'follow', child_first: 'Isabella', child_last: 'Cantu', child_dob: '2017-07-30', child_sex: 'f', insurance: 'Molina Healthcare', guardian_first: 'Rosa', guardian_last: 'Cantu', relationship: 'grand', phone: '(956) 555-0123', email: '' }),
+    mk(2, 'mission', 660, { source: 'website', patient_status: 'returning', reason: 'newborn', child_first: 'Baby', child_last: 'Hinojosa', child_dob: iso(addDays(today, -9)), child_sex: 'm', insurance: 'Wellpoint Texas CHIP', guardian_first: 'Daniela', guardian_last: 'Hinojosa', relationship: 'mother', phone: '(956) 555-0155', email: 'dani.h@example.com', preferred_language: 'es' })
+  ];
+  dSave(rows);
+  return rows;
+}
+function dCapacityCheck(rows, r) {
+  if (r.status === 'cancelled') return;
+  const loc = dLocs().find((l) => l.id === r.location_id);
+  const used = rows.filter((x) => x.id !== r.id && x.status !== 'cancelled' && x.location_id === r.location_id && x.appt_date === r.appt_date && x.appt_time === r.appt_time).length;
+  if (used >= (loc ? loc.capacity : 1)) fail('SLOT_TAKEN');
+}
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ───────────────────────── PUBLIC API ─────────────────────────
+export async function getLocations() {
+  if (DEMO) return dLocs().filter((l) => l.active);
+  try {
+    const { data, error } = await (await sb()).from('locations').select('*').eq('active', true).order('sort');
+    if (error || !data || !data.length) return DEFAULT_LOCATIONS;
+    return data;
+  } catch (e) { return DEFAULT_LOCATIONS; }
+}
+
+// Returns { 'YYYY-MM-DD|minute': {booked, capacity} }
+export async function getBookedSlots(locId, fromIso, toIso) {
+  let rows;
+  if (DEMO) {
+    const cap = (dLocs().find((l) => l.id === locId) || {}).capacity || 1, m = {};
+    dRows().filter((r) => r.location_id === locId && r.status !== 'cancelled' && r.appt_date >= fromIso && r.appt_date <= toIso)
+      .forEach((r) => { const k = r.appt_date + '|' + r.appt_time; m[k] = (m[k] || 0) + 1; });
+    rows = Object.keys(m).map((k) => ({ appt_date: k.split('|')[0], appt_time: k.split('|')[1], booked: m[k], capacity: cap }));
+  } else {
+    const { data, error } = await (await sb()).rpc('get_booked_slots', { p_location: locId, p_from: fromIso, p_to: toIso });
+    if (error) fail(code(error));
+    rows = data || [];
+  }
+  const out = {};
+  rows.forEach((r) => { out[r.appt_date + '|' + toMin(r.appt_time)] = { booked: r.booked, capacity: r.capacity }; });
+  return out;
+}
+
+export async function bookAppointment(p) {
+  if (DEMO) {
+    await delay(700);
+    const rows = dRows();
+    const row = Object.assign({ id: crypto.randomUUID(), code: Math.random().toString(36).slice(2, 8).toUpperCase(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), source: 'website', status: 'booked' }, p);
+    dCapacityCheck(rows, row);
+    rows.push(row); dSave(rows, { type: 'INSERT', row: row });
+    return { id: row.id, code: row.code };
+  }
+  const { data, error } = await (await sb()).rpc('book_appointment', { p: p });
+  if (error) fail(code(error));
+  return Array.isArray(data) ? data[0] : data;
+}
+
+// ───────────────────────── STAFF API ─────────────────────────
+export async function getSession() {
+  if (DEMO) { try { return JSON.parse(sessionStorage.getItem(DSESS)); } catch (e) { return null; } }
+  const { data } = await (await sb()).auth.getSession();
+  return data.session ? { email: data.session.user.email, id: data.session.user.id } : null;
+}
+export async function signIn(email, password) {
+  if (DEMO) {
+    await delay(500);
+    if (email.trim().toLowerCase() === 'demo@orfanos.test' && password === 'orfanos-demo') {
+      const s = { email: 'demo@orfanos.test', id: 'demo', name: 'Front Desk (demo)', role: 'admin' };
+      sessionStorage.setItem(DSESS, JSON.stringify(s)); return s;
+    }
+    fail('BAD_LOGIN');
+  }
+  const { data, error } = await (await sb()).auth.signInWithPassword({ email: email.trim(), password });
+  if (error) fail('BAD_LOGIN');
+  return { email: data.user.email, id: data.user.id };
+}
+export async function signOut() {
+  if (DEMO) { sessionStorage.removeItem(DSESS); return; }
+  await (await sb()).auth.signOut();
+}
+export async function resetPassword(email) {
+  if (DEMO) { await delay(400); return; }
+  const { error } = await (await sb()).auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+  if (error) fail('NETWORK');
+}
+export async function updatePassword(pw) {
+  if (DEMO) return;
+  const { error } = await (await sb()).auth.updateUser({ password: pw });
+  if (error) fail('NETWORK');
+}
+export async function onPasswordRecovery(cb) {
+  if (DEMO) return;
+  (await sb()).auth.onAuthStateChange((evt) => { if (evt === 'PASSWORD_RECOVERY') cb(); });
+}
+export async function getStaffProfile(session) {
+  if (DEMO) return { full_name: session.name, role: session.role };
+  const { data, error } = await (await sb()).from('staff').select('full_name, role').eq('user_id', session.id).maybeSingle();
+  if (error || !data) return null;   // signed in, but not on the staff allow-list
+  return data;
+}
+export async function listAppointments(fromIso, toIso) {
+  if (DEMO) { await delay(150); return dRows().filter((r) => r.appt_date >= fromIso && r.appt_date <= toIso); }
+  const { data, error } = await (await sb()).from('appointments').select('*').gte('appt_date', fromIso).lte('appt_date', toIso).order('appt_date').order('appt_time').limit(5000);
+  if (error) fail(code(error));
+  return data;
+}
+export async function createAppointment(row, staffId) {
+  if (DEMO) {
+    await delay(250);
+    const rows = dRows();
+    const r = Object.assign({ id: crypto.randomUUID(), code: Math.random().toString(36).slice(2, 8).toUpperCase(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: 'booked', created_by: staffId }, row);
+    dCapacityCheck(rows, r); rows.push(r); dSave(rows, { type: 'INSERT', row: r }); return r;
+  }
+  const { data, error } = await (await sb()).from('appointments').insert(Object.assign({}, row, { created_by: staffId })).select().single();
+  if (error) fail(code(error));
+  return data;
+}
+export async function updateAppointment(id, patch, staffId) {
+  if (DEMO) {
+    await delay(200);
+    const rows = dRows(), i = rows.findIndex((r) => r.id === id); if (i < 0) fail('NETWORK');
+    const r = Object.assign({}, rows[i], patch, { updated_at: new Date().toISOString(), updated_by: staffId });
+    const old = rows[i]; const moved = old.location_id !== r.location_id || old.appt_date !== r.appt_date || old.appt_time !== r.appt_time || old.status === 'cancelled';
+    if (moved) dCapacityCheck(rows, r);
+    rows[i] = r; dSave(rows, { type: 'UPDATE', row: r }); return r;
+  }
+  const { data, error } = await (await sb()).from('appointments').update(Object.assign({}, patch, { updated_by: staffId })).eq('id', id).select().single();
+  if (error) fail(code(error));
+  return data;
+}
+export async function updateLocation(id, patch) {
+  if (DEMO) { const l = dLocs().map((x) => x.id === id ? Object.assign({}, x, patch) : x); localStorage.setItem(DLOC, JSON.stringify(l)); return; }
+  const { error } = await (await sb()).from('locations').update(patch).eq('id', id);
+  if (error) fail(code(error));
+}
+export async function allLocations() {
+  if (DEMO) return dLocs();
+  const { data, error } = await (await sb()).from('locations').select('*').order('sort');
+  if (error) fail(code(error));
+  return data;
+}
+// Live updates. cb({type:'INSERT'|'UPDATE', row}). Returns an unsubscribe function.
+export async function subscribe(cb) {
+  if (DEMO) {
+    const h = (e) => cb(e.data); bc && bc.addEventListener('message', h);
+    return () => bc && bc.removeEventListener('message', h);
+  }
+  const c = await sb();
+  const ch = c.channel('appointments-live').on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, (p) => cb({ type: p.eventType, row: p.new })).subscribe();
+  return () => c.removeChannel(ch);
+}
+export function resetDemo() { localStorage.removeItem(DKEY); localStorage.removeItem(DLOC); }
+export { parseIso };
