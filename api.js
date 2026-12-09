@@ -392,3 +392,67 @@ export async function staffSmsDelay(locId, minutes, staffId) {
   if (error) fail(code(error));
   return data;
 }
+
+// ───────────────────────── WEBSITE CONTENT + STAFF ACCOUNTS ─────────────────────────
+const DPROV = 'orfanos_demo_providers_v1', DSET = 'orfanos_demo_settings_v1', DSTAFF = 'orfanos_demo_staff_v1';
+export const DEFAULT_PROVIDERS = [
+  { id: 'p1', full_name: 'G. Athanasi Orfanos, M.D.', title_en: 'Doctor of Medicine', title_es: 'Doctor en Medicina', sort: 1, active: true },
+  { id: 'p2', full_name: 'Ricardo Ochoa, M.D.', title_en: 'Doctor of Medicine', title_es: 'Doctor en Medicina', sort: 2, active: true },
+  { id: 'p3', full_name: 'Juan Saucedo, FNP', title_en: 'Family Nurse Practitioner', title_es: 'Enfermero Practicante Familiar', sort: 3, active: true },
+  { id: 'p4', full_name: 'Homero De Leon, FNP', title_en: 'Family Nurse Practitioner', title_es: 'Enfermero Practicante Familiar', sort: 4, active: true }
+];
+export async function getProviders(includeHidden) {
+  if (DEMO) return jget(DPROV, DEFAULT_PROVIDERS).filter((p) => includeHidden || p.active).sort((a, b) => a.sort - b.sort);
+  try {
+    let qy = (await sb()).from('providers').select('*').order('sort');
+    if (!includeHidden) qy = qy.eq('active', true);
+    const { data, error } = await qy;
+    if (error) throw error;
+    return data;
+  } catch (e) { if (includeHidden) fail(code(e)); return DEFAULT_PROVIDERS; }
+}
+export async function saveProvider(p) {
+  const row = { full_name: p.full_name, title_en: p.title_en, title_es: p.title_es, sort: +p.sort || 0, active: !!p.active };
+  if (DEMO) {
+    const all = jget(DPROV, DEFAULT_PROVIDERS); const i = all.findIndex((x) => x.id === p.id);
+    if (i >= 0) all[i] = Object.assign({}, all[i], row); else all.push(Object.assign({ id: 'p' + Date.now() }, row));
+    localStorage.setItem(DPROV, JSON.stringify(all)); return;
+  }
+  const c = await sb();
+  const { error } = p.id ? await c.from('providers').update(row).eq('id', p.id) : await c.from('providers').insert(row);
+  if (error) fail(code(error));
+}
+export async function deleteProvider(id) {
+  if (DEMO) { localStorage.setItem(DPROV, JSON.stringify(jget(DPROV, DEFAULT_PROVIDERS).filter((x) => x.id !== id))); return; }
+  const { error } = await (await sb()).from('providers').delete().eq('id', id);
+  if (error) fail(code(error));
+}
+export async function getSetting(key, dflt) {
+  if (DEMO) return jget(DSET, {})[key] || dflt;
+  try { const { data } = await (await sb()).from('site_settings').select('value').eq('key', key).maybeSingle(); return (data && data.value) || dflt; } catch (e) { return dflt; }
+}
+export async function saveSetting(key, value) {
+  if (DEMO) { const all = jget(DSET, {}); all[key] = value; localStorage.setItem(DSET, JSON.stringify(all)); return; }
+  const { error } = await (await sb()).from('site_settings').upsert({ key, value, updated_at: new Date().toISOString() });
+  if (error) fail(code(error));
+}
+// Staff logins (admins only). Real mode calls the "staff-admin" Edge Function.
+export async function staffAdmin(action, payload) {
+  if (DEMO) {
+    await delay(300);
+    const list = jget(DSTAFF, [{ id: 'demo', full_name: 'Front Desk (demo)', email: 'demo@orfanos.test', role: 'admin', created_at: new Date().toISOString(), last_sign_in_at: new Date().toISOString() },
+      { id: 's2', full_name: 'Maria Lopez', email: 'maria@example.com', role: 'staff', created_at: new Date(Date.now() - 864e5 * 30).toISOString(), last_sign_in_at: new Date(Date.now() - 864e5 * 2).toISOString() }]);
+    const save = () => localStorage.setItem(DSTAFF, JSON.stringify(list));
+    const t = list.find((x) => x.id === (payload && payload.user_id));
+    if (action === 'list') return list.map((x) => Object.assign({}, x, { me: x.id === 'demo' }));
+    if (action === 'create') { if (list.some((x) => x.email === payload.email.toLowerCase())) fail('EMAIL_TAKEN'); list.push({ id: 's' + Date.now(), full_name: payload.full_name, email: payload.email.toLowerCase(), role: payload.role, created_at: new Date().toISOString(), last_sign_in_at: null }); save(); return; }
+    if (!t) fail('NOT_FOUND');
+    if (action === 'update') { if (t.role === 'admin' && payload.role === 'staff' && list.filter((x) => x.role === 'admin').length <= 1) fail('LAST_ADMIN'); Object.assign(t, payload.full_name ? { full_name: payload.full_name } : {}, payload.role ? { role: payload.role } : {}); save(); return; }
+    if (action === 'password') return;
+    if (action === 'delete') { if (t.id === 'demo') fail('SELF'); list.splice(list.indexOf(t), 1); save(); return; }
+    return;
+  }
+  const { data, error } = await (await sb()).functions.invoke('staff-admin', { body: Object.assign({ action }, payload || {}) });
+  if (error) { let c = 'NETWORK'; try { c = (await error.context.json()).error || c; } catch (e) {} fail(c); }
+  return action === 'list' ? data.staff : data;
+}

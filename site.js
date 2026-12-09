@@ -1,7 +1,7 @@
 // Public website — Orfanos Pediatrics
 import { h, render, Component } from 'preact';
 import { html } from 'htm/preact';
-import { getLocations, getBookedSlots, bookAppointment, DEMO } from './api.js';
+import { getLocations, getBookedSlots, bookAppointment, DEMO, getProviders, getSetting, DEFAULT_PROVIDERS } from './api.js';
 import { DEFAULT_LOCATIONS, iso, addDays, toTime } from './shared.js';
 import { MAIN_PHONE } from './config.js';
 
@@ -13,7 +13,7 @@ class App extends Component {
   blank(lang) {
     return { loc: '', status: '', reason: '', notes: '', date: '', time: -1, cf: '', cl: '', dob: '', sex: '', ins: '', member: '', allergies: '', prev: '', gf: '', gl: '', rel: '', phone: '', email: '', plang: lang, contact: 'text', guardian: false, remind: true };
   }
-  componentDidMount() { this.startIntro(); getLocations().then((l) => this.setState({ locs: l })); }
+  componentDidMount() { this.startIntro(); getLocations().then((l) => this.setState({ locs: l })); getProviders().then((pr) => this.setState({ provs: pr })).catch(() => {}); getSetting('banner', null).then((b) => this.setState({ banner: b })).catch(() => {}); }
   componentDidUpdate(pp, ps) {
     const s = this.state;
     if (s.view === 'book' && s.f.loc && (s.f.loc !== this._loadedLoc || (s.step === 3 && ps.step !== 3))) this.loadBooked();
@@ -111,7 +111,7 @@ class App extends Component {
       s5: 'Consultas por enfermedad', s5b: 'Fiebre, tos, dolor de oído y enfermedades comunes, con atención personal.',
       s6: 'Vista y audición', s6b: 'Exámenes en el consultorio para detectar problemas a tiempo.',
       walkEyebrow: '¿Sin cita? No hay problema.', walkTitle: 'Atendemos sin cita.', walkBody: 'Agende en línea en menos de dos minutos, o simplemente venga en horario de clínica.',
-      teamTitle: 'Su equipo médico.', teamSub: 'Dos médicos y dos enfermeros practicantes familiares al servicio de las familias del Valle.',
+      teamTitle: 'Su equipo médico.', teamSub: 'Médicos y enfermeros practicantes al servicio de las familias del Valle.',
       md: 'Doctor en Medicina', fnp: 'Enfermero Practicante Familiar',
       insTitle: 'Seguros que aceptamos.', insSub: 'Y muchos más. La cobertura puede cambiar; llámenos para confirmar su plan antes de su visita.',
       insMed: 'Medicaid, CHIP y Medicare', insPriv: 'Seguros privados',
@@ -130,7 +130,7 @@ class App extends Component {
       s5: 'Sick visits', s5b: 'Fevers, coughs, ear aches and everyday illnesses — with one-on-one attention.',
       s6: 'Vision & hearing', s6b: 'In-office screenings to catch concerns early.',
       walkEyebrow: 'No appointment? No problem.', walkTitle: 'Walk-ins welcome.', walkBody: 'Book online in under two minutes, or simply stop by during clinic hours.',
-      teamTitle: 'Your care team.', teamSub: 'Two physicians and two family nurse practitioners caring for Rio Grande Valley families.',
+      teamTitle: 'Your care team.', teamSub: 'Physicians and nurse practitioners caring for Rio Grande Valley families.',
       md: 'Doctor of Medicine', fnp: 'Family Nurse Practitioner',
       insTitle: 'Insurance we accept.', insSub: 'Plus many more. Coverage can change, so please call to confirm your plan before your visit.',
       insMed: 'Medicaid, CHIP & Medicare', insPriv: 'Private insurance',
@@ -316,7 +316,13 @@ class App extends Component {
     ];
     const navTo = (id) => (e) => { try { e && e.preventDefault && e.preventDefault(); } catch (x) {} this.goSection(id); };
 
+    const TEAMC = [['#C8DA2E', '#0B1633', '#0B1633', '#C8DA2E', '#24310A'], ['#5AA9E6', '#0B1633', '#FFFFFF', '#1B3A7A', '#0B1633'], ['#1B3A7A', '#FFFFFF', '#C8DA2E', '#0B1633', '#C8D3EE'], ['#E9E5D6', '#0B1633', '#1B3A7A', '#FFFFFF', '#4A5468']];
+    const initials = (n) => { const w = n.replace(/^Dr\.?\s+/i, '').split(/[\s,]+/).filter((x) => /^[A-ZÁÉÍÓÚÑ]/.test(x) && !/^(MD|M\.D\.|FNP|DO|D\.O\.|PA|PA-C|PNP|NP|FAAP|F\.A\.A\.P\.)$/i.test(x)); return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '•'; };
+    const team = (S.provs || DEFAULT_PROVIDERS).map((pr, i) => { const c = TEAMC[i % 4]; return { name: pr.full_name, title: es ? pr.title_es : pr.title_en, ini: initials(pr.full_name), bg: c[0], fg: c[1], mbg: c[2], mfg: c[3], sub: c[4] }; });
+    const B = S.banner, btone = { lime: ['#C8DA2E', '#0B1633'], navy: ['#1B3A7A', '#FFFFFF'], alert: ['#C62828', '#FFFFFF'] };
+    const banner = B && B.on && (es ? (B.es || B.en) : (B.en || B.es)) ? { text: es ? (B.es || B.en) : (B.en || B.es), bg: (btone[B.tone] || btone.lime)[0], fg: (btone[B.tone] || btone.lime)[1] } : null;
     return {
+      team: team, banner: banner,
       showIntro: S.phase === 'intro', showLang: S.phase === 'lang', showSite: S.phase === 'site',
       handsCls: S.exiting ? 'out' : '',
       handD: 'M70 236 C66 208 54 188 42 170 L14 132 C5 119 19 104 32 114 L58 142 L52 64 C51 48 70 47 71 62 L76 118 L80 38 C81 22 101 22 101 38 L100 116 L109 44 C111 29 129 31 128 46 L121 122 L135 78 C139 64 156 68 153 82 L140 150 C135 186 130 208 132 236 Z',
@@ -413,6 +419,7 @@ ${v.showLang && html`
 
 ${v.showSite && html`
 <div lang=${v.t.lang}>
+${v.banner ? html`<div role="status" style="position: relative; z-index: 21; background: ${v.banner.bg}; color: ${v.banner.fg}; text-align: center; padding: 12px 20px; font-size: 15px; font-weight: 700; line-height: 1.4">${v.banner.text}</div>` : null}
 <header style="position: sticky; top: 0; z-index: 20; padding: 16px 20px">
 <div style="max-width: 1280px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; background: rgba(11,22,51,.84); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.12); border-radius: 22px; padding: 10px 12px 10px 16px; color: #FFFFFF">
 <button onClick=${v.nav.home} aria-label="Home" style="display: flex; align-items: center; gap: 10px; background: none; border: none; padding: 0; color: #FFFFFF; cursor: pointer; min-height: 44px">
@@ -529,10 +536,7 @@ ${v.steps.map((st) => html`
 <p style="margin: 0; font-size: 18px; color: #4A5468; max-width: 400px; line-height: 1.55">${v.t.teamSub}</p>
 </div>
 <div style="max-width: 1280px; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px">
-<div class="rv lift" style="border-radius: 28px; background: #C8DA2E; padding: 28px; min-height: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px"><div class="d" style="width: 76px; height: 76px; border-radius: 50%; background: #0B1633; color: #C8DA2E; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800">GO</div><div><div class="d" style="font-size: 23px; font-weight: 800; letter-spacing: -0.02em">G. Athanasi Orfanos, M.D.</div><div style="font-size: 15px; color: #24310A; margin-top: 6px">${v.t.md}</div></div></div>
-<div class="rv lift" style="border-radius: 28px; background: #5AA9E6; padding: 28px; min-height: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px"><div class="d" style="width: 76px; height: 76px; border-radius: 50%; background: #FFFFFF; color: #1B3A7A; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800">RO</div><div><div class="d" style="font-size: 23px; font-weight: 800; letter-spacing: -0.02em">Ricardo Ochoa, M.D.</div><div style="font-size: 15px; color: #0B1633; margin-top: 6px">${v.t.md}</div></div></div>
-<div class="rv lift" style="border-radius: 28px; background: #1B3A7A; color: #FFFFFF; padding: 28px; min-height: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px"><div class="d" style="width: 76px; height: 76px; border-radius: 50%; background: #C8DA2E; color: #0B1633; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800">JS</div><div><div class="d" style="font-size: 23px; font-weight: 800; letter-spacing: -0.02em">Juan Saucedo, FNP</div><div style="font-size: 15px; color: #C8D3EE; margin-top: 6px">${v.t.fnp}</div></div></div>
-<div class="rv lift" style="border-radius: 28px; background: #E9E5D6; padding: 28px; min-height: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px"><div class="d" style="width: 76px; height: 76px; border-radius: 50%; background: #1B3A7A; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800">HD</div><div><div class="d" style="font-size: 23px; font-weight: 800; letter-spacing: -0.02em">Homero De Leon, FNP</div><div style="font-size: 15px; color: #4A5468; margin-top: 6px">${v.t.fnp}</div></div></div>
+${v.team.map((pr) => html`<div class="rv lift" style="border-radius: 28px; background: ${pr.bg}; color: ${pr.fg}; padding: 28px; min-height: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px"><div class="d" style="width: 76px; height: 76px; border-radius: 50%; background: ${pr.mbg}; color: ${pr.mfg}; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800">${pr.ini}</div><div><div class="d" style="font-size: 23px; font-weight: 800; letter-spacing: -0.02em">${pr.name}</div><div style="font-size: 15px; color: ${pr.sub}; margin-top: 6px">${pr.title}</div></div></div>`)}
 </div>
 </section>
 

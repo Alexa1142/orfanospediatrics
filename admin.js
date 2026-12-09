@@ -41,6 +41,12 @@ const I = {
   block: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM4.9 4.9l14.2 14.2', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
   sms: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 9h8M8 13h5',
   car: 'M5 17h14M6 17v2M18 17v2M3 13l2-6a2 2 0 0 1 2-1.4h10A2 2 0 0 1 19 7l2 6v4H3zM7 13h.01M17 13h.01',
+  grid: 'M3 4h18v17H3zM3 9h18M8 2v4M16 2v4M8 13h2M14 13h2M8 17h2M14 17h2',
+  globe2: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zM15.5 7.5l3 3L22 7l-3-3',
+  print: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
+  up: 'M18 15l-6-6-6 6', down: 'M6 9l6 6 6-6', trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6',
   door: 'M3 21h18M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M14 12h.01',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4'
 };
@@ -140,7 +146,8 @@ function ApptForm({ locs, appts, initial, onClose, onSaved, staff, onCreated }) 
       <div class="modal-head"><div><div class="eyebrow">Front desk</div><h2 class="d">New appointment</h2></div><button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} d=${I.x} /></button></div>
       <div class="modal-body">
         <div class="seg">${[['phone', 'Phone call', I.phone], ['walk_in', 'Walk-in', I.walk], ['block', 'Block time', I.block]].map((k) => html`<button type="button" class=${f.kind === k[0] ? 'on' : ''} onClick=${() => set({ kind: k[0] })}><${Icon} d=${k[2]} size=${16} />${k[1]}</button>`)}</div>
-        ${block ? html`<p class="hint">Blocked time is removed from online booking (lunch, meetings, provider out).</p>` : null}
+        ${block ? html`<p class="hint">Blocked time is removed from online booking (lunch, meetings, provider out, holidays).</p>` : null}
+        ${block && f.location_id && f.appt_date && loc && daySlots(loc, parseIso(f.appt_date)).length ? html`<button type="button" class="btn-ghost sm" style="margin-top:12px" onClick=${() => { const sl = daySlots(loc, parseIso(f.appt_date)); set({ appt_time: toTime(sl[0]), block_count: sl.length, notes: f.notes || 'Closed' }); }}>Block the whole day</button>` : null}
         <div class="grid2">
           <div><label class="lb">Clinic *</label><select class="fi" value=${f.location_id} onChange=${(e) => set({ location_id: e.target.value, appt_time: '' })}><option value="">Select…</option>${locs.filter((l) => l.active).map((l) => html`<option value=${l.id}>${l.city} · ${l.area}</option>`)}</select></div>
           <div><label class="lb">Date *</label><input class="fi" type="date" value=${f.appt_date} onInput=${(e) => set({ appt_date: e.target.value, appt_time: '' })} /></div>
@@ -279,7 +286,7 @@ function Schedule({ locs, appts, date, setDate, locFilter, newIds, open, add, sh
         <button class="icon-btn" aria-label="Next day" onClick=${() => setDate(iso(addDays(d, 1)))}><${Icon} d=${I.right} /></button>
         <h2 class="d" style="margin:0 0 0 8px;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">${isToday ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'long' })}<span style="color:#8A8676;font-weight:600"> · ${d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</span></h2>
       </div>
-      <div style="display:flex;gap:8px;align-items:center">${!isToday ? html`<button class="btn-ghost sm" onClick=${() => setDate(iso(new Date()))}>Jump to today</button>` : null}<input class="fi" type="date" value=${date} onInput=${(e) => e.target.value && setDate(e.target.value)} style="width:auto;min-height:44px" aria-label="Pick date" /></div>
+      <div style="display:flex;gap:8px;align-items:center" class="noprint"><button class="btn-ghost sm" onClick=${() => window.print()}><${Icon} d=${I.print} size=${16} /> Print</button>${!isToday ? html`<button class="btn-ghost sm" onClick=${() => setDate(iso(new Date()))}>Jump to today</button>` : null}<input class="fi" type="date" value=${date} onInput=${(e) => e.target.value && setDate(e.target.value)} style="width:auto;min-height:44px" aria-label="Pick date" /></div>
     </div>
     <div class="kpis">${kpis.map((k) => html`<div class="kpi" style=${{ background: k[2], color: k[3] }}><div class="kpi-n d">${k[1]}</div><div class="kpi-l">${k[0]}</div></div>`)}</div>
     ${!times.length ? html`<div class="empty"><div class="d" style="font-size:28px;font-weight:800">All clinics closed</div><div style="color:#4A5468;margin-top:6px">${shown.length === 1 ? shown[0].city + ' · ' + shown[0].area + ' is' : 'Every clinic is'} closed on this day.</div></div>` : html`
@@ -345,20 +352,44 @@ function List({ locs, appts, locFilter, search, newIds, open }) {
 }
 
 // ───────────────────────────── SETTINGS ─────────────────────────────
-function Settings({ locs, reload, toast }) {
-  const [draft, setDraft] = useState(() => Object.fromEntries(locs.map((l) => [l.id, { capacity: l.capacity, booking_days: l.booking_days, active: l.active }])));
-  const save = async (id) => { try { await api.updateLocation(id, { capacity: +draft[id].capacity, booking_days: +draft[id].booking_days, active: !!draft[id].active }); toast('Clinic settings saved'); reload(); } catch (x) { toast('Couldn’t save settings', true); } };
+function Settings({ locs, reload, toast, isAdmin }) {
+  const mk = (l) => ({ capacity: l.capacity, booking_days: l.booking_days, active: l.active, phone: l.phone || '', slot_minutes: l.slot_minutes || 30, hours: JSON.parse(JSON.stringify(l.hours || [[], [], [], [], [], [], []])) });
+  const [draft, setDraft] = useState(() => Object.fromEntries(locs.map((l) => [l.id, mk(l)])));
+  const [open, setOpen] = useState(locs[0] && locs[0].id);
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const TIMES = []; for (let m = 300; m <= 1380; m += 30) TIMES.push(m);
   const set = (id, k, v) => setDraft(Object.assign({}, draft, { [id]: Object.assign({}, draft[id], { [k]: v }) }));
+  const setHours = (id, day, ranges) => { const h = draft[id].hours.slice(); h[day] = ranges; set(id, 'hours', h); };
+  const valid = (h) => h.every((rs) => rs.every((r) => r[0] < r[1]) && (rs.length < 2 || rs[0][1] <= rs[1][0]));
+  const save = async (id) => {
+    const d = draft[id];
+    if (!valid(d.hours)) { toast('Check the hours: closing must be after opening, and the second shift after the first.', true); return; }
+    try { await api.updateLocation(id, { capacity: +d.capacity, booking_days: +d.booking_days, active: !!d.active, phone: d.phone, hours: d.hours }); toast('Clinic settings saved'); reload(); }
+    catch (x) { toast('Couldn’t save settings', true); }
+  };
+  const copyWeekdays = (id) => { const h = draft[id].hours.slice(), mon = JSON.parse(JSON.stringify(h[1])); for (let i = 2; i <= 5; i++) h[i] = JSON.parse(JSON.stringify(mon)); set(id, 'hours', h); };
+  const sel = (v, on) => html`<select class="fi tsel" value=${v} onChange=${(e) => on(+e.target.value)}>${TIMES.map((m) => html`<option value=${m}>${fmtT(m)}</option>`)}</select>`;
   return html`<div>
     <h2 class="d" style="margin:0 0 6px;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Clinic settings</h2>
-    <p style="margin:0 0 24px;color:#4A5468;max-width:640px">“Patients per time slot” controls how many families can book the same time (roughly, providers seeing patients at once). Hours are set in the database (see README).</p>
-    <div class="set-grid">${locs.map((l) => html`<div class="set-card">
-      <div class="d" style="font-size:24px;font-weight:800">${l.city}</div><div style="color:#4A5468;font-size:14px;margin:2px 0 18px">${l.area} · ${l.address}</div>
-      <label class="lb">Patients per time slot</label><input class="fi" type="number" min="1" max="20" value=${draft[l.id].capacity} onInput=${(e) => set(l.id, 'capacity', e.target.value)} />
-      <label class="lb" style="margin-top:14px">Online booking window (days ahead)</label><input class="fi" type="number" min="1" max="120" value=${draft[l.id].booking_days} onInput=${(e) => set(l.id, 'booking_days', e.target.value)} />
-      <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-weight:600;cursor:pointer"><input type="checkbox" checked=${draft[l.id].active} onChange=${() => set(l.id, 'active', !draft[l.id].active)} style="width:20px;height:20px;accent-color:#1B3A7A" /> Accept online bookings</label>
-      <button class="btn-primary sm lift" style="margin-top:18px" onClick=${() => save(l.id)}>Save</button>
-    </div>`)}</div>
+    <p style="margin:0 0 24px;color:#4A5468;max-width:700px">Hours here control the website’s booking times, the kiosk and the schedule. “Patients per time slot” is how many families can book the same time (roughly, providers seeing patients at once).</p>
+    <div class="pills" style="margin-bottom:16px">${locs.map((l) => html`<button class=${open === l.id ? 'on' : ''} onClick=${() => setOpen(l.id)}>${l.city} · ${l.area}</button>`)}</div>
+    ${locs.filter((l) => l.id === open).map((l) => { const d = draft[l.id]; return html`<div class="set-card" style="max-width:920px">
+      <div class="d" style="font-size:26px;font-weight:800">${l.city} · ${l.area}</div><div style="color:#4A5468;font-size:14px;margin:2px 0 18px">${l.address}</div>
+      <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+        <div><label class="lb">Patients per time slot</label><input class="fi" type="number" min="1" max="20" value=${d.capacity} onInput=${(e) => set(l.id, 'capacity', e.target.value)} /></div>
+        <div><label class="lb">Book up to (days ahead)</label><input class="fi" type="number" min="1" max="120" value=${d.booking_days} onInput=${(e) => set(l.id, 'booking_days', e.target.value)} /></div>
+        <div><label class="lb">Clinic phone</label><input class="fi" value=${d.phone} onInput=${(e) => set(l.id, 'phone', e.target.value)} placeholder=${MAIN_PHONE} /></div>
+      </div>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-weight:600;cursor:pointer"><input type="checkbox" checked=${d.active} onChange=${() => set(l.id, 'active', !d.active)} style="width:20px;height:20px;accent-color:#1B3A7A" /> Accept online bookings at this clinic</label>
+      <div class="list-head" style="margin:26px 0 8px"><div class="section-title" style="margin:0">Opening hours</div><button class="link" onClick=${() => copyWeekdays(l.id)}>Copy Monday to Tue–Fri</button></div>
+      <div class="hours">${DAYS.map((name, di) => { const rs = d.hours[di] || []; const isOpen = rs.length > 0; return html`<div class="hrow">
+        <label class="hday"><input type="checkbox" checked=${isOpen} onChange=${() => setHours(l.id, di, isOpen ? [] : [[480, 1200]])} /><span>${name}</span></label>
+        ${isOpen ? html`<div class="hranges">${rs.map((r, ri) => html`<span class="hrange">${sel(r[0], (v) => { const c = rs.map((x) => x.slice()); c[ri][0] = v; setHours(l.id, di, c); })}<span>to</span>${sel(r[1], (v) => { const c = rs.map((x) => x.slice()); c[ri][1] = v; setHours(l.id, di, c); })}${ri === 1 ? html`<button class="link" onClick=${() => setHours(l.id, di, [rs[0]])}>remove</button>` : null}</span>`)}
+          ${rs.length === 1 ? html`<button class="link" onClick=${() => setHours(l.id, di, [rs[0], [Math.min(rs[0][1] + 120, 1320), Math.min(rs[0][1] + 300, 1380)]])}>+ second shift (e.g. evening)</button>` : null}</div>` : html`<span class="sub">Closed</span>`}
+      </div>`; })}</div>
+      <p class="hint">Already-booked appointments aren’t moved when you change hours. Check the Day schedule for anything outside the new hours.</p>
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn-primary sm lift" onClick=${() => save(l.id)}>Save ${l.city} · ${l.area}</button><button class="btn-ghost sm" onClick=${() => setDraft(Object.assign({}, draft, { [l.id]: mk(l) }))}>Undo changes</button></div>
+    </div>`; })}
     ${api.DEMO ? html`<div class="note-demo" style="margin-top:28px">Demo mode: <button class="link" onClick=${() => { api.resetDemo(); location.reload(); }}>reset demo data</button></div>` : null}
   </div>`;
 }
@@ -433,10 +464,152 @@ function CheckIns({ locs, appts, walkins, locFilter, open, staff, reload, toast,
     </div></div>`;
 }
 
+// ───────────────────────────── MONTH CALENDAR ─────────────────────────────
+function MonthView({ locs, appts, locFilter, date, onPickDay }) {
+  const [m, setM] = useState(() => { const d = parseIso(date); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const shown = locs.filter((l) => l.active && (locFilter === 'all' || l.id === locFilter));
+  const first = new Date(m.getFullYear(), m.getMonth(), 1), start = addDays(first, -first.getDay());
+  const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  const weeks = days[35].getMonth() !== m.getMonth() ? 5 : 6;
+  const today = iso(new Date());
+  const byDay = {};
+  appts.forEach((a) => { if (a.status === 'cancelled' || (locFilter !== 'all' && a.location_id !== locFilter)) return; (byDay[a.appt_date] = byDay[a.appt_date] || []).push(a); });
+  const monthAppts = Object.keys(byDay).filter((k) => parseIso(k).getMonth() === m.getMonth() && parseIso(k).getFullYear() === m.getFullYear()).flatMap((k) => byDay[k]).filter(isPatient);
+  return html`<div>
+    <div class="day-nav">
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="icon-btn" aria-label="Previous month" onClick=${() => setM(new Date(m.getFullYear(), m.getMonth() - 1, 1))}><${Icon} d=${I.left} /></button>
+        <button class="icon-btn" aria-label="Next month" onClick=${() => setM(new Date(m.getFullYear(), m.getMonth() + 1, 1))}><${Icon} d=${I.right} /></button>
+        <h2 class="d" style="margin:0 0 0 8px;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">${m.toLocaleDateString('en-US', { month: 'long' })}<span style="color:#8A8676;font-weight:600"> ${m.getFullYear()}</span></h2>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="sub">${monthAppts.length} patient visits this month</span><button class="btn-ghost sm" onClick=${() => setM(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>This month</button></div>
+    </div>
+    <div class="month">
+      ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => html`<div class="mhead">${d}</div>`)}
+      ${days.slice(0, weeks * 7).map((d) => {
+        const k = iso(d), list = byDay[k] || [], pts = list.filter(isPatient), blocks = list.filter((a) => !isPatient(a)).length;
+        const total = shown.reduce((s, l) => s + daySlots(l, d).length * l.capacity, 0), used = list.length, pct = total ? Math.min(100, Math.round(used / total * 100)) : 0;
+        const other = d.getMonth() !== m.getMonth(), closed = !total;
+        return html`<button class=${'mday' + (other ? ' other' : '') + (k === today ? ' today' : '') + (closed ? ' closed' : '')} onClick=${() => onPickDay(k)} aria-label=${d.toDateString() + ': ' + pts.length + ' patients'}>
+          <span class="mnum">${d.getDate()}</span>
+          ${closed ? html`<span class="mclosed">Closed</span>` : html`
+            <span class="mcount d">${pts.length || ''}</span><span class="mlabel">${pts.length ? (pts.length === 1 ? 'patient' : 'patients') : ''}</span>
+            <span class="mchips">${pts.filter((a) => a.source === 'website').length ? html`<i class="c-web">${pts.filter((a) => a.source === 'website').length} online</i>` : null}${pts.filter((a) => a.patient_status === 'new').length ? html`<i class="c-new">${pts.filter((a) => a.patient_status === 'new').length} new</i>` : null}${blocks ? html`<i class="c-blk">${blocks} blocked</i>` : null}</span>
+            <span class="mbar" title=${pct + '% of slots booked'}><b style=${{ width: pct + '%', background: pct >= 90 ? '#E0573E' : pct >= 60 ? '#F2B233' : '#C8DA2E' }}></b></span>`}
+        </button>`; })}
+    </div>
+    <div class="legend"><span><b style="background:#C8DA2E"></b>Plenty of room</span><span><b style="background:#F2B233"></b>Filling up</span><span><b style="background:#E0573E"></b>Almost full</span><span class="sub">Click a day to open its schedule.</span></div>
+  </div>`;
+}
+
+// ───────────────────────────── STAFF ACCOUNTS ─────────────────────────────
+const ERRMSG = { EMAIL_TAKEN: 'That email already has a login.', LAST_ADMIN: 'There must always be at least one admin.', SELF: 'You can’t remove your own login.', NOT_ADMIN: 'Only admins can manage staff logins.', BAD_INPUT: 'Check the fields. Passwords need at least 10 characters.', NETWORK: 'Couldn’t reach the server. Is the staff-admin function deployed?' };
+const genPw = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const a = new Uint32Array(14); crypto.getRandomValues(a); return Array.from(a, (x) => c[x % c.length]).join('').replace(/(.{4})(.{4})(.{4})(.*)/, '$1-$2-$3$4'); };
+function StaffAccounts({ toast }) {
+  const [list, setList] = useState(null), [err, setErr] = useState(''), [adding, setAdding] = useState(null), [pwFor, setPwFor] = useState(null), [rm, setRm] = useState(null), [busy, setBusy] = useState(false);
+  const load = async () => { try { setList(await api.staffAdmin('list')); setErr(''); } catch (x) { setErr(ERRMSG[x.code] || ERRMSG.NETWORK); setList([]); } };
+  useEffect(() => { load(); }, []);
+  const run = async (action, payload, msg) => { setBusy(true); try { await api.staffAdmin(action, payload); toast(msg); setAdding(null); setPwFor(null); setRm(null); await load(); } catch (x) { toast(ERRMSG[x.code] || 'Couldn’t save', true); } setBusy(false); };
+  const ago = (t) => { if (!t) return 'Never'; const d = (Date.now() - new Date(t)) / 864e5; return d < 1 ? 'Today' : d < 2 ? 'Yesterday' : Math.floor(d) + ' days ago'; };
+  return html`<div>
+    <div class="list-head"><div><h2 class="d" style="margin:0;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Staff logins</h2><div class="sub" style="font-size:14px">Who can sign in to this portal. Remove someone the day they leave.</div></div>
+      <button class="btn-primary sm lift" onClick=${() => setAdding({ full_name: '', email: '', role: 'staff', password: genPw() })}><${Icon} d=${I.plus} size=${16} /> Add staff member</button></div>
+    ${err ? html`<div class="alert">${err}</div>` : null}
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+      ${list === null ? html`<tr><td colspan="5" class="emptyrow">Loading…</td></tr>` : list.map((u) => html`<tr style="cursor:default">
+        <td><strong>${u.full_name}</strong>${u.me ? html` <span class="flag">You</span>` : null}</td><td>${u.email}</td>
+        <td><select class="fi stsel" value=${u.role} disabled=${busy} onChange=${(e) => run('update', { user_id: u.id, role: e.target.value }, 'Access updated')}><option value="staff">Staff</option><option value="admin">Admin</option></select></td>
+        <td class="sub">${ago(u.last_sign_in_at)}</td>
+        <td style="white-space:nowrap;text-align:right"><button class="act" onClick=${() => setPwFor({ u, password: genPw() })}><${Icon} d=${I.key} size=${14} /> New password</button> ${u.me ? null : html`<button class="act danger" onClick=${() => setRm(u)}>Remove</button>`}</td></tr>`)}
+    </tbody></table></div>
+    <div class="note-demo" style="margin-top:18px"><strong>Staff</strong> can manage appointments, check-ins and texts. <strong>Admins</strong> can also manage staff logins, the website’s doctors and announcement, and clinic settings.</div>
+    ${adding ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setAdding(null)}><div class="modal" style="width:min(560px,100%)" role="dialog" aria-modal="true" aria-label="Add staff member">
+      <div class="modal-head"><div><div class="eyebrow">New login</div><h2 class="d">Add staff member</h2></div><button class="icon-btn" onClick=${() => setAdding(null)} aria-label="Close"><${Icon} d=${I.x} /></button></div>
+      <div class="modal-body">
+        <label class="lb">Full name</label><input class="fi" value=${adding.full_name} onInput=${(e) => setAdding(Object.assign({}, adding, { full_name: e.target.value }))} />
+        <label class="lb" style="margin-top:14px">Email (their username)</label><input class="fi" type="email" value=${adding.email} onInput=${(e) => setAdding(Object.assign({}, adding, { email: e.target.value }))} />
+        <label class="lb" style="margin-top:14px">Temporary password</label><div style="display:flex;gap:8px"><input class="fi" value=${adding.password} onInput=${(e) => setAdding(Object.assign({}, adding, { password: e.target.value }))} /><button class="btn-ghost sm" onClick=${() => setAdding(Object.assign({}, adding, { password: genPw() }))}>New</button></div>
+        <p class="hint">Give it to them in person (not by email or text). They can change it from the key icon at the bottom-left after signing in.</p>
+        <label class="lb" style="margin-top:14px">Access</label><select class="fi" value=${adding.role} onChange=${(e) => setAdding(Object.assign({}, adding, { role: e.target.value }))}><option value="staff">Staff</option><option value="admin">Admin</option></select>
+      </div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${() => setAdding(null)}>Cancel</button><button class="btn-primary lift" disabled=${busy || !adding.full_name.trim() || !adding.email.includes('@') || adding.password.length < 10} onClick=${() => run('create', adding, 'Login created for ' + adding.full_name)}>${busy ? 'Creating…' : 'Create login'}</button></div></div></div>` : null}
+    ${pwFor ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setPwFor(null)}><div class="modal" style="width:min(520px,100%)" role="dialog" aria-modal="true" aria-label="Set new password">
+      <div class="modal-head"><div><div class="eyebrow">${pwFor.u.full_name}</div><h2 class="d">Set a new password</h2></div><button class="icon-btn" onClick=${() => setPwFor(null)} aria-label="Close"><${Icon} d=${I.x} /></button></div>
+      <div class="modal-body"><label class="lb">New temporary password</label><div style="display:flex;gap:8px"><input class="fi" value=${pwFor.password} onInput=${(e) => setPwFor(Object.assign({}, pwFor, { password: e.target.value }))} /><button class="btn-ghost sm" onClick=${() => setPwFor(Object.assign({}, pwFor, { password: genPw() }))}>New</button></div><p class="hint">Their old password stops working right away.</p></div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${() => setPwFor(null)}>Cancel</button><button class="btn-primary lift" disabled=${busy || pwFor.password.length < 10} onClick=${() => run('password', { user_id: pwFor.u.id, password: pwFor.password }, 'Password updated')}>Save password</button></div></div></div>` : null}
+    ${rm ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setRm(null)}><div class="modal" style="width:min(480px,100%)" role="dialog" aria-modal="true" aria-label="Remove login">
+      <div class="modal-head"><div><div class="eyebrow">Remove login</div><h2 class="d">Remove ${rm.full_name}?</h2></div></div>
+      <div class="modal-body"><p style="margin:0;color:#4A5468">${rm.email} won’t be able to sign in anymore. Appointments they booked stay on the schedule. This can’t be undone (you can add them again later).</p></div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${() => setRm(null)}>Keep</button><button class="act danger solid" style="min-height:50px;padding:0 20px" disabled=${busy} onClick=${() => run('delete', { user_id: rm.id }, rm.full_name + ' removed')}>Yes, remove</button></div></div></div>` : null}
+  </div>`;
+}
+
+// ───────────────────────────── WEBSITE CONTENT ─────────────────────────────
+function WebsiteContent({ toast }) {
+  const [provs, setProvs] = useState(null), [banner, setBanner] = useState(null), [rm, setRm] = useState(null), [dirty, setDirty] = useState({});
+  const load = async () => { try { setProvs(await api.getProviders(true)); } catch (x) { setProvs([]); toast('Couldn’t load doctors', true); } setBanner(await api.getSetting('banner', { on: false, en: '', es: '', tone: 'lime' })); setDirty({}); };
+  useEffect(() => { load(); }, []);
+  const edit = (i, k, v) => { const c = provs.slice(); c[i] = Object.assign({}, c[i], { [k]: v }); setProvs(c); setDirty(Object.assign({}, dirty, { [c[i].id || 'new' + i]: true })); };
+  const move = async (i, d) => { const c = provs.slice(); const j = i + d; if (j < 0 || j >= c.length) return; [c[i], c[j]] = [c[j], c[i]]; c.forEach((p, n) => { p.sort = n + 1; }); setProvs(c); try { for (const p of c) if (p.id) await api.saveProvider(p); toast('Order saved'); } catch (x) { toast('Couldn’t save order', true); } };
+  const save = async (p) => { if (!p.full_name.trim()) { toast('Name is required', true); return; } try { await api.saveProvider(p); toast('Saved ' + p.full_name); await load(); } catch (x) { toast('Couldn’t save (admins only)', true); } };
+  const TITLES = [['Doctor of Medicine', 'Doctor en Medicina'], ['Family Nurse Practitioner', 'Enfermero Practicante Familiar'], ['Pediatric Nurse Practitioner', 'Enfermera Practicante Pediátrica'], ['Physician Assistant', 'Asistente Médico']];
+  const toneBg = { lime: '#C8DA2E', navy: '#0B1633', alert: '#E0573E' }, toneFg = { lime: '#0B1633', navy: '#FFFFFF', alert: '#FFFFFF' };
+  return html`<div>
+    <h2 class="d" style="margin:0 0 6px;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Website</h2>
+    <p class="sub" style="font-size:15px;margin:0 0 26px">Changes show on the public website right away.</p>
+
+    <div class="panel">
+      <div class="list-head" style="margin-bottom:6px"><div><h3 class="d panel-h">Announcement banner</h3><div class="sub">A strip across the top of every page, for holidays, closures, flu shots and so on.</div></div>
+        ${banner ? html`<label class="switch"><input type="checkbox" checked=${banner.on} onChange=${() => setBanner(Object.assign({}, banner, { on: !banner.on }))} /><span>${banner.on ? 'Showing' : 'Hidden'}</span></label>` : null}</div>
+      ${banner ? html`<div class="grid2"><div><label class="lb">English</label><input class="fi" maxlength="160" value=${banner.en} onInput=${(e) => setBanner(Object.assign({}, banner, { en: e.target.value }))} placeholder="e.g. All clinics closed Dec 25. Happy holidays!" /></div>
+        <div><label class="lb">Español</label><input class="fi" maxlength="160" value=${banner.es} onInput=${(e) => setBanner(Object.assign({}, banner, { es: e.target.value }))} placeholder="p. ej. Clínicas cerradas el 25 de dic. ¡Felices fiestas!" /></div></div>
+        <label class="lb" style="margin-top:14px">Style</label><div class="pills">${[['lime', 'Lime (friendly)'], ['navy', 'Navy (info)'], ['alert', 'Red (important)']].map((t) => html`<button class=${banner.tone === t[0] ? 'on' : ''} onClick=${() => setBanner(Object.assign({}, banner, { tone: t[0] }))}>${t[1]}</button>`)}</div>
+        <div class="section-title">Preview</div><div class="bannerprev" style=${{ background: toneBg[banner.tone], color: toneFg[banner.tone], opacity: banner.on ? 1 : 0.45 }}>${banner.en || 'Your announcement'}</div>
+        <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn-primary sm lift" onClick=${async () => { try { await api.saveSetting('banner', banner); toast(banner.on ? 'Banner is live on the website' : 'Banner saved (hidden)'); } catch (x) { toast('Couldn’t save (admins only)', true); } }}>Save banner</button></div>` : null}
+    </div>
+
+    <div class="panel">
+      <div class="list-head" style="margin-bottom:10px"><div><h3 class="d panel-h">Doctors & providers</h3><div class="sub">Shown in “Your care team” on the homepage, in this order.</div></div>
+        <button class="btn-ghost sm" onClick=${() => { setProvs((provs || []).concat({ full_name: '', title_en: TITLES[0][0], title_es: TITLES[0][1], sort: (provs || []).length + 1, active: true })); }}><${Icon} d=${I.plus} size=${16} /> Add provider</button></div>
+      ${provs === null ? html`<div class="sub">Loading…</div>` : provs.map((p, i) => html`<div class=${'provrow' + (p.active ? '' : ' hidden')}>
+        <div class="provmono d">${((w) => w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?')(p.full_name.replace(/^Dr\.?\s+/i, '').split(/[\s,]+/).filter((x) => /^[A-ZÁÉÍÓÚÑ]/.test(x) && !/^(MD|M\.D\.|FNP|DO|D\.O\.|PA|PA-C|PNP|NP|FAAP)$/i.test(x)))}</div>
+        <div class="provfields">
+          <input class="fi" placeholder="Full name with credentials, e.g. Ana Ruiz, M.D." value=${p.full_name} onInput=${(e) => edit(i, 'full_name', e.target.value)} />
+          <select class="fi" value=${TITLES.findIndex((t) => t[0] === p.title_en)} onChange=${(e) => { const t = TITLES[+e.target.value]; if (t) { edit(i, 'title_en', t[0]); const c = provs.slice(); c[i] = Object.assign({}, c[i], { title_en: t[0], title_es: t[1] }); setProvs(c); } }}>${TITLES.map((t, n) => html`<option value=${n}>${t[0]}</option>`)}${TITLES.findIndex((t) => t[0] === p.title_en) < 0 ? html`<option value="-1">${p.title_en}</option>` : null}</select>
+        </div>
+        <div class="provactions">
+          <label class="switch sm"><input type="checkbox" checked=${p.active} onChange=${() => { edit(i, 'active', !p.active); }} /><span>${p.active ? 'On website' : 'Hidden'}</span></label>
+          <button class="icon-btn" aria-label="Move up" disabled=${i === 0 || !p.id} onClick=${() => move(i, -1)}><${Icon} d=${I.up} size=${16} /></button>
+          <button class="icon-btn" aria-label="Move down" disabled=${i === provs.length - 1 || !p.id} onClick=${() => move(i, 1)}><${Icon} d=${I.down} size=${16} /></button>
+          <button class="act lime" onClick=${() => save(p)}>${p.id ? 'Save' : 'Add'}</button>
+          ${p.id ? html`<button class="icon-btn" aria-label=${'Delete ' + p.full_name} onClick=${() => setRm(p)}><${Icon} d=${I.trash} size=${16} /></button>` : html`<button class="icon-btn" aria-label="Discard" onClick=${() => setProvs(provs.filter((_, n) => n !== i))}><${Icon} d=${I.x} size=${16} /></button>`}
+        </div></div>`)}
+      <p class="hint">Tip: use <strong>Hidden</strong> for someone on leave. Their card disappears from the website without deleting them.</p>
+    </div>
+    ${rm ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setRm(null)}><div class="modal" style="width:min(460px,100%)" role="dialog" aria-modal="true" aria-label="Delete provider">
+      <div class="modal-head"><div><div class="eyebrow">Website</div><h2 class="d">Delete ${rm.full_name}?</h2></div></div>
+      <div class="modal-body"><p style="margin:0;color:#4A5468">They’ll be removed from the website’s care team. To bring them back later you’d add them again. (Or choose <strong>Hidden</strong> instead.)</p></div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${() => setRm(null)}>Keep</button><button class="act danger solid" style="min-height:50px;padding:0 20px" onClick=${async () => { try { await api.deleteProvider(rm.id); toast('Deleted'); setRm(null); await load(); } catch (x) { toast('Couldn’t delete (admins only)', true); } }}>Delete</button></div></div></div>` : null}
+  </div>`;
+}
+
+// ───────────────────────────── CHANGE MY PASSWORD ─────────────────────────────
+function MyPassword({ onClose, toast }) {
+  const [a, setA] = useState(''), [b, setB] = useState(''), [busy, setBusy] = useState(false);
+  const ok = a.length >= 10 && a === b;
+  return html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && onClose()}><div class="modal" style="width:min(460px,100%)" role="dialog" aria-modal="true" aria-label="Change my password">
+    <div class="modal-head"><div><div class="eyebrow">My account</div><h2 class="d">Change my password</h2></div><button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} d=${I.x} /></button></div>
+    <div class="modal-body"><label class="lb">New password (10+ characters)</label><input class="fi" type="password" autocomplete="new-password" value=${a} onInput=${(e) => setA(e.target.value)} />
+      <label class="lb" style="margin-top:14px">Type it again</label><input class="fi" type="password" autocomplete="new-password" value=${b} onInput=${(e) => setB(e.target.value)} />
+      ${b && a !== b ? html`<div class="alert">The passwords don’t match.</div>` : null}</div>
+    <div class="modal-foot"><button class="btn-ghost" onClick=${onClose}>Cancel</button><button class="btn-primary lift" disabled=${!ok || busy} onClick=${async () => { setBusy(true); try { await api.updatePassword(a); toast(api.DEMO ? 'Demo mode: password not changed' : 'Password changed'); onClose(); } catch (x) { toast('Couldn’t change password', true); } setBusy(false); }}>Save</button></div></div></div>`;
+}
+
 // ───────────────────────────── PORTAL ─────────────────────────────
 function Portal({ staff, onOut }) {
   const [locs, setLocs] = useState([]), [appts, setAppts] = useState([]), [loading, setLoading] = useState(true), [loadErr, setLoadErr] = useState('');
   const [view, setView] = useState('schedule'), [date, setDate] = useState(iso(new Date())), [locFilter, setLocFilter] = useState('all'), [search, setSearch] = useState('');
+  const [pwOpen, setPwOpen] = useState(false);
   const [walkins, setWalkins] = useState([]), [walkinFor, setWalkinFor] = useState(null), [sms, setSms] = useState([]);
   const [sel, setSel] = useState(null), [adding, setAdding] = useState(null), [toasts, setToasts] = useState([]), [newIds, setNewIds] = useState(new Set()), [live, setLive] = useState(false), [showCancelled, setShowCancelled] = useState(false);
   const toast = useCallback((msg, bad) => { const id = Math.random(); setToasts((t) => t.concat({ id, msg, bad })); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000); }, []);
@@ -486,7 +659,8 @@ function Portal({ staff, onOut }) {
   useEffect(() => { if (sel) { const f = appts.find((x) => x.id === sel.id); if (f && f !== sel) setSel(f); } }, [appts]);
   const todayCount = appts.filter((a) => a.appt_date === iso(new Date()) && active(a) && isPatient(a)).length;
   const pendingWalkins = walkins.filter((w) => w.state === 'pending' && w.created_at.slice(0, 10) === iso(new Date())).length;
-  const nav = [['schedule', 'Schedule', I.cal], ['checkin', 'Check-in desk', I.door], ['list', 'Appointments', I.list], ['settings', 'Clinic settings', I.gear]];
+  const isAdmin = staff.role === 'admin';
+  const nav = [['schedule', 'Day schedule', I.cal], ['month', 'Month', I.grid], ['checkin', 'Check-in desk', I.door], ['list', 'Appointments', I.list]].concat(isAdmin ? [['website', 'Website', I.globe2], ['staff', 'Staff logins', I.users]] : [], [['settings', 'Clinic settings', I.gear]]);
   return html`
   <div class="shell">
     <aside class="side">
@@ -496,7 +670,7 @@ function Portal({ staff, onOut }) {
       <div style="margin-top:auto">
         <div class="live"><span class=${'dot' + (live ? ' on' : '')}></span>${live ? 'Live updates on' : 'Connecting…'}</div>
         <div class="me"><div class="avatar d">${(staff.name || staff.email || '?').slice(0, 1).toUpperCase()}</div><div style="min-width:0"><div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${staff.name || 'Staff'}</div><div style="font-size:12px;color:#8C9AB8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${staff.email}</div></div>
-        <button class="icon-btn dark" aria-label="Sign out" title="Sign out" onClick=${() => onOut()}><${Icon} d=${I.out} /></button></div>
+        <button class="icon-btn dark" aria-label="Change my password" title="Change my password" onClick=${() => setPwOpen(true)}><${Icon} d=${I.key} size=${16} /></button><button class="icon-btn dark" aria-label="Sign out" title="Sign out" onClick=${() => onOut()}><${Icon} d=${I.out} /></button></div>
       </div>
     </aside>
     <main class="main">
@@ -511,6 +685,9 @@ function Portal({ staff, onOut }) {
       ${loading ? html`<div class="empty">Loading appointments…</div>` : loadErr ? html`<div class="alert">${loadErr}</div>`
         : view === 'schedule' ? html`<${Schedule} locs=${locs} appts=${appts} date=${date} setDate=${setDate} locFilter=${locFilter} newIds=${newIds} open=${openAppt} add=${(p) => setAdding(p)} showCancelled=${showCancelled} />`
         : view === 'checkin' ? html`<${CheckIns} sms=${sms} locs=${locs} appts=${appts} walkins=${walkins} locFilter=${locFilter} open=${openAppt} staff=${staff} reload=${load} toast=${toast} acceptWalkin=${(w) => { setWalkinFor(w); setAdding({ kind: 'walk_in', location_id: w.location_id, appt_date: iso(new Date()), child_first: w.child_first, child_last: w.child_last, phone: w.phone, patient_status: w.is_returning ? 'returning' : 'new', reason: 'sick', preferred_language: w.preferred_language || 'en', staff_notes: 'From kiosk walk-in #' + w.code }); }} />`
+        : view === 'month' ? html`<${MonthView} locs=${locs} appts=${appts} locFilter=${locFilter} date=${date} onPickDay=${(d) => { setDate(d); setView('schedule'); }} />`
+        : view === 'website' ? html`<${WebsiteContent} toast=${toast} />`
+        : view === 'staff' ? html`<${StaffAccounts} toast=${toast} />`
         : view === 'list' ? html`<${List} locs=${locs} appts=${appts} locFilter=${locFilter} search=${search} newIds=${newIds} open=${openAppt} />`
         : html`<${Settings} locs=${locs} reload=${load} toast=${toast} />`}
     </main>
@@ -518,6 +695,7 @@ function Portal({ staff, onOut }) {
     ${adding ? html`<${ApptForm} locs=${locs} appts=${appts} initial=${adding} staff=${staff} onClose=${() => { setAdding(null); setWalkinFor(null); }}
       onCreated=${walkinFor ? async (row) => { await api.updateWalkin(walkinFor.id, Object.assign({ state: 'accepted' }, row && row.id ? { appointment_id: row.id } : {}), staff.id); api.staffLog(walkinFor.location_id, 'Walk-in request accepted', walkinFor.code); } : null}
       onSaved=${(m) => { setAdding(null); setWalkinFor(null); changed(m); }} />` : null}
+    ${pwOpen ? html`<${MyPassword} onClose=${() => setPwOpen(false)} toast=${toast} />` : null}
     <div class="toasts" aria-live="polite">${toasts.map((t) => html`<div class=${'toast' + (t.bad ? ' bad' : '')}>${t.msg}</div>`)}</div>
   </div>`;
 }
