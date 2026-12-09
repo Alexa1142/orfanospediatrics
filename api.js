@@ -455,8 +455,18 @@ export async function staffAdmin(action, payload) {
     if (action === 'delete') { if (t.id === 'demo') fail('SELF'); list.splice(list.indexOf(t), 1); save(); return; }
     return;
   }
-  const { data, error } = await (await sb()).functions.invoke('staff-admin', { body: Object.assign({ action }, payload || {}) });
-  if (error) { let c = 'NETWORK'; try { c = (await error.context.json()).error || c; } catch (e) {} fail(c); }
+  const c = await sb(), body = Object.assign({ action }, payload || {});
+  // send the signed-in staff member's token explicitly; if it was stale, refresh once and retry
+  const call = async () => { const { data: { session } } = await c.auth.getSession();
+    return c.functions.invoke('staff-admin', { body, headers: session ? { Authorization: 'Bearer ' + session.access_token } : {} }); };
+  let { data, error } = await call();
+  if (error && error.context && error.context.status === 401) { await c.auth.refreshSession(); ({ data, error } = await call()); }
+  if (error) {
+    const st = error.context && error.context.status;
+    let k = st === 401 ? 'NOT_SIGNED_IN' : st === 404 ? 'NO_FUNCTION' : st ? 'SERVER' : 'NETWORK';
+    try { k = (await error.context.json()).error || k; } catch (e) {}
+    fail(k);
+  }
   return action === 'list' ? data.staff : data;
 }
 

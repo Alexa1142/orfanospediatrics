@@ -537,7 +537,7 @@ function MonthView({ locs, appts, locFilter, date, onPickDay }) {
 }
 
 // ───────────────────────────── STAFF ACCOUNTS ─────────────────────────────
-const ERRMSG = { EMAIL_TAKEN: 'That email already has a login.', LAST_ADMIN: 'There must always be at least one admin.', SELF: 'You can’t remove your own login.', NOT_ADMIN: 'Only admins can manage staff logins.', BAD_INPUT: 'Check the fields. Passwords need at least 10 characters.', NETWORK: 'Couldn’t reach the server. Is the staff-admin function deployed?' };
+const ERRMSG = { EMAIL_TAKEN: 'That email already has a login.', LAST_ADMIN: 'There must always be at least one admin.', SELF: 'You can’t remove your own login.', NOT_ADMIN: 'Only admins can manage staff logins.', BAD_INPUT: 'Check the fields. Passwords need at least 10 characters.', NETWORK: 'Couldn’t reach the server. Check your internet connection.', NOT_SIGNED_IN: 'Supabase didn’t accept your sign-in (error 401). Sign out, sign back in, and try again.', NO_FUNCTION: 'The staff-admin function isn’t deployed in Supabase (error 404).', SERVER: 'The staff-admin function hit an error. Check its Logs in Supabase.' };
 const genPw = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const a = new Uint32Array(14); crypto.getRandomValues(a); return Array.from(a, (x) => c[x % c.length]).join('').replace(/(.{4})(.{4})(.{4})(.*)/, '$1-$2-$3$4'); };
 function StaffAccounts({ toast }) {
   const [list, setList] = useState(null), [err, setErr] = useState(''), [adding, setAdding] = useState(null), [pwFor, setPwFor] = useState(null), [rm, setRm] = useState(null), [busy, setBusy] = useState(false);
