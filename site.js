@@ -323,7 +323,7 @@ class App extends Component {
 
     const TEAMC = [['#C8DA2E', '#0B1633', '#0B1633', '#C8DA2E', '#24310A'], ['#5AA9E6', '#0B1633', '#FFFFFF', '#1B3A7A', '#0B1633'], ['#1B3A7A', '#FFFFFF', '#C8DA2E', '#0B1633', '#C8D3EE'], ['#E9E5D6', '#0B1633', '#1B3A7A', '#FFFFFF', '#4A5468']];
     const initials = (n) => { const w = n.replace(/^Dr\.?\s+/i, '').split(/[\s,]+/).filter((x) => /^[A-ZÁÉÍÓÚÑ]/.test(x) && !/^(MD|M\.D\.|FNP|DO|D\.O\.|PA|PA-C|PNP|NP|FAAP|F\.A\.A\.P\.)$/i.test(x)); return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '•'; };
-    const team = (S.provs || DEFAULT_PROVIDERS).map((pr, i) => { const c = TEAMC[i % 4]; return { name: pr.full_name, title: es ? pr.title_es : pr.title_en, ini: initials(pr.full_name), bg: c[0], fg: c[1], mbg: c[2], mfg: c[3], sub: c[4] }; });
+    const team = (S.provs || DEFAULT_PROVIDERS).map((pr, i) => { const c = TEAMC[i % 4]; return { photo: pr.photo_url || '', name: pr.full_name, title: es ? pr.title_es : pr.title_en, ini: initials(pr.full_name), bg: c[0], fg: c[1], mbg: c[2], mfg: c[3], sub: c[4] }; });
     const B = S.banner, btone = { lime: ['#C8DA2E', '#0B1633'], navy: ['#1B3A7A', '#FFFFFF'], alert: ['#C62828', '#FFFFFF'] };
     const banner = B && B.on && (es ? (B.es || B.en) : (B.en || B.es)) ? { text: es ? (B.es || B.en) : (B.en || B.es), bg: (btone[B.tone] || btone.lime)[0], fg: (btone[B.tone] || btone.lime)[1] } : null;
     return {
@@ -541,7 +541,7 @@ ${v.steps.map((st) => html`
 <p style="margin: 0; font-size: 18px; color: #4A5468; max-width: 400px; line-height: 1.55">${v.t.teamSub}</p>
 </div>
 <div style="max-width: 1280px; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px">
-${v.team.map((pr) => html`<div class="rv lift" style="border-radius: 28px; background: ${pr.bg}; color: ${pr.fg}; padding: 28px; min-height: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px"><div class="d" style="width: 76px; height: 76px; border-radius: 50%; background: ${pr.mbg}; color: ${pr.mfg}; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800">${pr.ini}</div><div><div class="d" style="font-size: 23px; font-weight: 800; letter-spacing: -0.02em">${pr.name}</div><div style="font-size: 15px; color: ${pr.sub}; margin-top: 6px">${pr.title}</div></div></div>`)}
+${v.team.map((pr) => html`<div class="rv lift" style="border-radius: 28px; background: ${pr.bg}; color: ${pr.fg}; padding: 28px; min-height: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px">${pr.photo ? html`<img src=${pr.photo} alt=${pr.name} loading="lazy" style="width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 20px; display: block; background: ${pr.mbg}" />` : html`<div class="d" style="width: 76px; height: 76px; border-radius: 50%; background: ${pr.mbg}; color: ${pr.mfg}; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 800">${pr.ini}</div>`}<div><div class="d" style="font-size: 23px; font-weight: 800; letter-spacing: -0.02em">${pr.name}</div><div style="font-size: 15px; color: ${pr.sub}; margin-top: 6px">${pr.title}</div></div></div>`)}
 </div>
 </section>
 

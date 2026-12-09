@@ -580,7 +580,13 @@ function StaffAccounts({ toast }) {
 
 // ───────────────────────────── WEBSITE CONTENT ─────────────────────────────
 function WebsiteContent({ toast }) {
-  const [provs, setProvs] = useState(null), [banner, setBanner] = useState(null), [rm, setRm] = useState(null), [dirty, setDirty] = useState({});
+  const [provs, setProvs] = useState(null), [banner, setBanner] = useState(null), [rm, setRm] = useState(null), [dirty, setDirty] = useState({}), [upBusy, setUpBusy] = useState('');
+  const PHOTO_ERR = { BAD_FILE: 'That file isn’t a photo we can read. Use a JPG or PNG.', SAVE_FIRST: 'Click Add to save this provider first, then upload the photo.', TOO_BIG: 'Demo mode can only hold a few photos. Remove one first.' };
+  const pickPhoto = (p) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/jpeg,image/png,image/webp,image/*';
+    inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; if (f.size > 15e6) { toast('That photo is too large (15 MB max).', true); return; }
+      setUpBusy(p.id); try { await api.uploadProviderPhoto(p, f); toast('Photo saved for ' + p.full_name); await load(); } catch (x) { toast(PHOTO_ERR[x.code] || 'Couldn’t upload the photo (admins only).', true); } setUpBusy(''); };
+    inp.click(); };
+  const dropPhoto = async (p) => { setUpBusy(p.id); try { await api.removeProviderPhoto(p); toast('Photo removed'); await load(); } catch (x) { toast('Couldn’t remove the photo', true); } setUpBusy(''); };
   const load = async () => { try { setProvs(await api.getProviders(true)); } catch (x) { setProvs([]); toast('Couldn’t load doctors', true); } setBanner(await api.getSetting('banner', { on: false, en: '', es: '', tone: 'lime' })); setDirty({}); };
   useEffect(() => { load(); }, []);
   const edit = (i, k, v) => { const c = provs.slice(); c[i] = Object.assign({}, c[i], { [k]: v }); setProvs(c); setDirty(Object.assign({}, dirty, { [c[i].id || 'new' + i]: true })); };
@@ -606,7 +612,8 @@ function WebsiteContent({ toast }) {
       <div class="list-head" style="margin-bottom:10px"><div><h3 class="d panel-h">Doctors & providers</h3><div class="sub">Shown in “Your care team” on the homepage, in this order.</div></div>
         <button class="btn-ghost sm" onClick=${() => { setProvs((provs || []).concat({ full_name: '', title_en: TITLES[0][0], title_es: TITLES[0][1], sort: (provs || []).length + 1, active: true })); }}><${Icon} d=${I.plus} size=${16} /> Add provider</button></div>
       ${provs === null ? html`<div class="sub">Loading…</div>` : provs.map((p, i) => html`<div class=${'provrow' + (p.active ? '' : ' hidden')}>
-        <div class="provmono d">${((w) => w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?')(p.full_name.replace(/^Dr\.?\s+/i, '').split(/[\s,]+/).filter((x) => /^[A-ZÁÉÍÓÚÑ]/.test(x) && !/^(MD|M\.D\.|FNP|DO|D\.O\.|PA|PA-C|PNP|NP|FAAP)$/i.test(x)))}</div>
+        <div class="provphoto">${p.photo_url ? html`<img src=${p.photo_url} alt=${'Photo of ' + p.full_name} />` : html`<div class="provmono d">${((w) => w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?')(p.full_name.replace(/^Dr\.?\s+/i, '').split(/[\s,]+/).filter((x) => /^[A-ZÁÉÍÓÚÑ]/.test(x) && !/^(MD|M\.D\.|FNP|DO|D\.O\.|PA|PA-C|PNP|NP|FAAP)$/i.test(x)))}</div>`}
+          ${p.id ? html`<div class="photobtns"><button class="link sm" disabled=${upBusy === p.id} onClick=${() => pickPhoto(p)}>${upBusy === p.id ? 'Saving…' : p.photo_url ? 'Change photo' : 'Upload photo'}</button>${p.photo_url ? html`<button class="link sm danger" disabled=${upBusy === p.id} onClick=${() => dropPhoto(p)}>Remove</button>` : null}</div>` : null}</div>
         <div class="provfields">
           <input class="fi" placeholder="Full name with credentials, e.g. Ana Ruiz, M.D." value=${p.full_name} onInput=${(e) => edit(i, 'full_name', e.target.value)} />
           <select class="fi" value=${TITLES.findIndex((t) => t[0] === p.title_en)} onChange=${(e) => { const t = TITLES[+e.target.value]; if (t) { edit(i, 'title_en', t[0]); const c = provs.slice(); c[i] = Object.assign({}, c[i], { title_en: t[0], title_es: t[1] }); setProvs(c); } }}>${TITLES.map((t, n) => html`<option value=${n}>${t[0]}</option>`)}${TITLES.findIndex((t) => t[0] === p.title_en) < 0 ? html`<option value="-1">${p.title_en}</option>` : null}</select>
@@ -618,7 +625,7 @@ function WebsiteContent({ toast }) {
           <button class="act lime" onClick=${() => save(p)}>${p.id ? 'Save' : 'Add'}</button>
           ${p.id ? html`<button class="icon-btn" aria-label=${'Delete ' + p.full_name} onClick=${() => setRm(p)}><${Icon} d=${I.trash} size=${16} /></button>` : html`<button class="icon-btn" aria-label="Discard" onClick=${() => setProvs(provs.filter((_, n) => n !== i))}><${Icon} d=${I.x} size=${16} /></button>`}
         </div></div>`)}
-      <p class="hint">Tip: use <strong>Hidden</strong> for someone on leave. Their card disappears from the website without deleting them.</p>
+      <p class="hint">Tip: use <strong>Hidden</strong> for someone on leave. Their card disappears from the website without deleting them. Photos are cropped to a square automatically. A clear head-and-shoulders photo against a plain background looks best. Only upload photos the provider has agreed to share.</p>
     </div>
     ${rm ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setRm(null)}><div class="modal" style="width:min(460px,100%)" role="dialog" aria-modal="true" aria-label="Delete provider">
       <div class="modal-head"><div><div class="eyebrow">Website</div><h2 class="d">Delete ${rm.full_name}?</h2></div></div>

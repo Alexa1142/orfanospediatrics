@@ -424,8 +424,11 @@ export async function saveProvider(p) {
 }
 export async function deleteProvider(id) {
   if (DEMO) { localStorage.setItem(DPROV, JSON.stringify(jget(DPROV, DEFAULT_PROVIDERS).filter((x) => x.id !== id))); return; }
-  const { error } = await (await sb()).from('providers').delete().eq('id', id);
+  const c = await sb();
+  const { data: row } = await c.from('providers').select('photo_path').eq('id', id).maybeSingle();
+  const { error } = await c.from('providers').delete().eq('id', id);
   if (error) fail(code(error));
+  if (row && row.photo_path) await c.storage.from('provider-photos').remove([row.photo_path]);
 }
 export async function getSetting(key, dflt) {
   if (DEMO) return jget(DSET, {})[key] || dflt;
@@ -473,4 +476,48 @@ export async function deleteLocation(id) {
   }
   const { error } = await (await sb()).from('locations').delete().eq('id', id);
   if (error) fail(/foreign key|violates/i.test(error.message) ? 'IN_USE' : code(error));
+}
+
+// ───────────────────────── DOCTOR PHOTOS (admins) ─────────────────────────
+// Square-crops and shrinks a photo in the browser before upload (keeps files small).
+export function squarePhoto(file, size) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type)) { reject(Object.assign(new Error('BAD_FILE'), { code: 'BAD_FILE' })); return; }
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const s = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas'); c.width = c.height = size;
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+      // bias the crop slightly upward so faces aren't cut off in tall portraits
+      const sx = (img.naturalWidth - s) / 2, sy = Math.max(0, (img.naturalHeight - s) * 0.25);
+      ctx.drawImage(img, sx, sy, s, s, 0, 0, size, size); URL.revokeObjectURL(url);
+      c.toBlob((b) => b ? resolve(b) : reject(Object.assign(new Error('BAD_FILE'), { code: 'BAD_FILE' })), 'image/jpeg', 0.86);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(Object.assign(new Error('BAD_FILE'), { code: 'BAD_FILE' })); };
+    img.src = url;
+  });
+}
+export async function uploadProviderPhoto(p, file) {
+  if (!p.id) fail('SAVE_FIRST');
+  if (DEMO) {
+    const blob = await squarePhoto(file, 360);
+    const dataUrl = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+    const all = jget(DPROV, DEFAULT_PROVIDERS).map((x) => x.id === p.id ? Object.assign({}, x, { photo_url: dataUrl, photo_path: 'demo' }) : x);
+    try { localStorage.setItem(DPROV, JSON.stringify(all)); } catch (e) { fail('TOO_BIG'); }
+    return dataUrl;
+  }
+  const blob = await squarePhoto(file, 800), c = await sb(), path = p.id + '/' + Date.now() + '.jpg';
+  const { error } = await c.storage.from('provider-photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+  if (error) fail(code(error));
+  const url = c.storage.from('provider-photos').getPublicUrl(path).data.publicUrl;
+  const { error: e2 } = await c.from('providers').update({ photo_url: url, photo_path: path }).eq('id', p.id);
+  if (e2) { await c.storage.from('provider-photos').remove([path]); fail(code(e2)); }
+  if (p.photo_path) await c.storage.from('provider-photos').remove([p.photo_path]);
+  return url;
+}
+export async function removeProviderPhoto(p) {
+  if (DEMO) { localStorage.setItem(DPROV, JSON.stringify(jget(DPROV, DEFAULT_PROVIDERS).map((x) => x.id === p.id ? Object.assign({}, x, { photo_url: null, photo_path: null }) : x))); return; }
+  const c = await sb();
+  const { error } = await c.from('providers').update({ photo_url: null, photo_path: null }).eq('id', p.id);
+  if (error) fail(code(error));
+  if (p.photo_path) await c.storage.from('provider-photos').remove([p.photo_path]);
 }
