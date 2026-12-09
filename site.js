@@ -98,12 +98,17 @@ class App extends Component {
     const mapOf = (L) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(L.addr);
     const curLoc = LOCS.find((l) => l.id === f.loc);
 
+    const NC = LOCS.length, CITIES = Array.from(new Set(LOCS.map((l) => l.city)));
+    const cityList = (and) => CITIES.length <= 1 ? (CITIES[0] || '') : CITIES.slice(0, -1).join(', ') + ' ' + and + ' ' + CITIES[CITIES.length - 1];
+    const NUM_EN = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], NUM_ES = ['cero', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez'];
+    const numEn = NUM_EN[NC] || String(NC), numEs = NUM_ES[NC] || String(NC), cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+    const clinicsEn = NC === 1 ? 'clinic' : 'clinics', clinicsEs = NC === 1 ? 'clínica' : 'clínicas';
     const t = es ? {
       lang: 'es', navServices: 'Servicios', navTeam: 'Equipo', navInsurance: 'Seguros', navVisit: 'Ubicaciones', navBook: 'Agendar cita', switchLabel: 'English',
       eyebrow: 'Pediatría · Valle del Río Grande', heroA: 'Pacientes pequeños.', heroB: 'Gran atención.',
-      heroBody: 'Atención médica completa y cariñosa para recién nacidos, niños, adolescentes y jóvenes, en cuatro clínicas en Edinburg, Mission y Pharr.',
+      heroBody: 'Atención médica completa y cariñosa para recién nacidos, niños, adolescentes y jóvenes, en ' + numEs + ' ' + clinicsEs + ' en ' + cityList('y') + '.',
       ctaBook: 'Agendar una cita', ctaCall: 'Llamar (956) 682-9559',
-      chip1: 'Recién nacidos a 21 años', chip2: 'Atendemos sin cita', chip3: '4 clínicas en el Valle',
+      chip1: 'Recién nacidos a 21 años', chip2: 'Atendemos sin cita', chip3: NC + ' ' + clinicsEs + ' en el Valle',
       servicesTitle: 'Atención en cada etapa de su crecimiento.', servicesSub: 'Un equipo de confianza para su familia, desde las primeras semanas hasta la juventud.',
       s1: 'Visitas de recién nacido', s1b: 'Primeros chequeos, dudas de alimentación y control del crecimiento en esas primeras semanas.',
       s2: 'Vacunas', s2b: 'Vacunas a tiempo, de bebé a adolescente.', s3: 'Exámenes deportivos', s3b: 'Rápidos, completos y listos para jugar.',
@@ -115,14 +120,14 @@ class App extends Component {
       md: 'Doctor en Medicina', fnp: 'Enfermero Practicante Familiar',
       insTitle: 'Seguros que aceptamos.', insSub: 'Y muchos más. La cobertura puede cambiar; llámenos para confirmar su plan antes de su visita.',
       insMed: 'Medicaid, CHIP y Medicare', insPriv: 'Seguros privados',
-      visitTitle: 'Cuatro clínicas en el Valle.', visitSub: 'Elija la más cercana. Todas las citas son con el primer proveedor disponible.', bookHere: 'Agendar aquí',
+      visitTitle: cap(numEs) + ' ' + clinicsEs + ' en el Valle.', visitSub: 'Elija la más cercana. Todas las citas son con el primer proveedor disponible.', bookHere: 'Agendar aquí',
       resTitle: 'Lecturas confiables para padres', read: 'Leer más', tagline: 'Su salud, nuestra dedicación.', replay: 'Ver intro de nuevo', more: '+ muchos más'
     } : {
       lang: 'en', navServices: 'Services', navTeam: 'Our team', navInsurance: 'Insurance', navVisit: 'Locations', navBook: 'Schedule Appointment', switchLabel: 'Español',
       eyebrow: 'Pediatrics · Rio Grande Valley', heroA: 'Little patients.', heroB: 'Big care.',
-      heroBody: 'Caring, comprehensive medical care for newborns, kids, teens and young adults — at four clinics in Edinburg, Mission and Pharr.',
+      heroBody: 'Caring, comprehensive medical care for newborns, kids, teens and young adults — at ' + numEn + ' ' + clinicsEn + ' in ' + cityList('and') + '.',
       ctaBook: 'Schedule an appointment', ctaCall: 'Call (956) 682-9559',
-      chip1: 'Newborn to 21', chip2: 'Walk-ins welcome', chip3: '4 Valley clinics',
+      chip1: 'Newborn to 21', chip2: 'Walk-ins welcome', chip3: NC + ' Valley ' + clinicsEn,
       servicesTitle: 'Care for every stage of growing up.', servicesSub: 'One trusted team for your family, from the newborn weeks through the young-adult years.',
       s1: 'Newborn visits', s1b: 'First checkups, feeding questions and growth tracking in those precious early weeks.',
       s2: 'Vaccines', s2b: 'On-schedule immunizations, baby to teen.', s3: 'Sports physicals', s3b: 'Quick, thorough, cleared to play.',
@@ -134,7 +139,7 @@ class App extends Component {
       md: 'Doctor of Medicine', fnp: 'Family Nurse Practitioner',
       insTitle: 'Insurance we accept.', insSub: 'Plus many more. Coverage can change, so please call to confirm your plan before your visit.',
       insMed: 'Medicaid, CHIP & Medicare', insPriv: 'Private insurance',
-      visitTitle: 'Four clinics across the Valley.', visitSub: 'Pick the one closest to you. Every visit is with the first available provider.', bookHere: 'Book here',
+      visitTitle: cap(numEn) + ' ' + clinicsEn + ' across the Valley.', visitSub: 'Pick the one closest to you. Every visit is with the first available provider.', bookHere: 'Book here',
       resTitle: 'Trusted reading for parents', read: 'Read more', tagline: 'Your Health, Our Dedication.', replay: 'Replay intro', more: '+ many more'
     };
 
@@ -306,7 +311,7 @@ class App extends Component {
 
     const okNow = valid(S.step);
     const split = (s, start) => s.split('').map((ch, i) => ({ ch: ch === ' ' ? ' ' : ch, d: (start + i * 0.028).toFixed(3) + 's' }));
-    const mq = en ? ['Newborn visits', 'Vaccines', 'Sports physicals', 'Walk-ins welcome', 'Vision & hearing', 'Edinburg · Mission · Pharr'] : ['Recién nacidos', 'Vacunas', 'Exámenes deportivos', 'Sin cita', 'Vista y audición', 'Edinburg · Mission · Pharr'];
+    const mq = en ? ['Newborn visits', 'Vaccines', 'Sports physicals', 'Walk-ins welcome', 'Vision & hearing', CITIES.join(' · ')] : ['Recién nacidos', 'Vacunas', 'Exámenes deportivos', 'Sin cita', 'Vista y audición', CITIES.join(' · ')];
     const steps = en ? [['Book or walk in', 'Schedule online in minutes, or stop by during clinic hours.'], ['Bring your card', 'Bring your child’s insurance card and vaccine records.'], ['See your provider', 'One-on-one, unhurried time with our care team.']]
                      : [['Agende o venga', 'Agende en línea en minutos o visítenos en horario de clínica.'], ['Traiga su tarjeta', 'Traiga la tarjeta de seguro y el registro de vacunas de su hijo.'], ['Vea a su proveedor', 'Atención personal y sin prisas de nuestro equipo.']];
     const resources = [
@@ -322,7 +327,7 @@ class App extends Component {
     const B = S.banner, btone = { lime: ['#C8DA2E', '#0B1633'], navy: ['#1B3A7A', '#FFFFFF'], alert: ['#C62828', '#FFFFFF'] };
     const banner = B && B.on && (es ? (B.es || B.en) : (B.en || B.es)) ? { text: es ? (B.es || B.en) : (B.en || B.es), bg: (btone[B.tone] || btone.lime)[0], fg: (btone[B.tone] || btone.lime)[1] } : null;
     return {
-      team: team, banner: banner,
+      team: team, banner: banner, cityLine: CITIES.join(' · '),
       showIntro: S.phase === 'intro', showLang: S.phase === 'lang', showSite: S.phase === 'site',
       handsCls: S.exiting ? 'out' : '',
       handD: 'M70 236 C66 208 54 188 42 170 L14 132 C5 119 19 104 32 114 L58 142 L52 64 C51 48 70 47 71 62 L76 118 L80 38 C81 22 101 22 101 38 L100 116 L109 44 C111 29 129 31 128 46 L121 122 L135 78 C139 64 156 68 153 82 L140 150 C135 186 130 208 132 236 Z',
@@ -330,8 +335,8 @@ class App extends Component {
       t: t, b: Object.assign({}, b, S.bookErr ? { err: S.bookErr } : {}, S.submitting ? { submit: es ? 'Confirmando…' : 'Booking…' } : {}), f: f, on: on, err: err,
       isHome: S.view === 'home', isBook: S.view === 'book', tabBg: S.view === 'book' ? '#FFFFFF' : '#C8DA2E',
       marquee: mq.concat(mq),
-      nums: en ? [{ big: '0–21', label: 'Ages we care for, from day one to young adulthood' }, { big: '4', label: 'Clinics in Edinburg, Mission and Pharr' }, { big: '7', label: 'Days a week — our Trenton Rd clinic is open Sundays' }]
-               : [{ big: '0–21', label: 'Edades que atendemos, desde el primer día hasta la juventud' }, { big: '4', label: 'Clínicas en Edinburg, Mission y Pharr' }, { big: '7', label: 'Días a la semana — la clínica de Trenton Rd abre los domingos' }],
+      nums: en ? [{ big: '0–21', label: 'Ages we care for, from day one to young adulthood' }, { big: String(NC), label: cap(clinicsEn) + ' in ' + cityList('and') }, { big: '7', label: 'Days a week — our Trenton Rd clinic is open Sundays' }]
+               : [{ big: '0–21', label: 'Edades que atendemos, desde el primer día hasta la juventud' }, { big: String(NC), label: cap(clinicsEs) + ' en ' + cityList('y') }, { big: '7', label: 'Días a la semana — la clínica de Trenton Rd abre los domingos' }],
       steps: steps.map((s, i) => ({ n: '0' + (i + 1), title: s[0], body: s[1] })),
       resources: resources, homeLocs: locCards, locs: locCards,
       insA: ['Superior Health', 'Centene Superior', 'Molina Healthcare', 'UHC Texas CHIP', 'Wellpoint Texas CHIP', 'UHC AARP', t.more],
@@ -820,7 +825,7 @@ ${v.summary.map((r) => html`
 </div>
 <div class="d" style="margin-top: 64px; font-size: clamp(64px, 14.5vw, 210px); font-weight: 800; letter-spacing: -0.06em; line-height: .8; color: #C8DA2E; white-space: nowrap">Orfanos</div>
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 32px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.12); font-size: 14px">
-<span>© 2026 Athanasi Orfanos, M.D. Pediatrics · <a href="admin.html" style="color: #8C9AB8">Staff login</a> · <a href="sms-terms.html" style="color: #8C9AB8">SMS Terms</a></span><span>Edinburg · Mission · Pharr · <a href="tel:+19566829559" style="color: #FFFFFF">(956) 682-9559</a></span>
+<span>© 2026 Athanasi Orfanos, M.D. Pediatrics · <a href="admin.html" style="color: #8C9AB8">Staff login</a> · <a href="sms-terms.html" style="color: #8C9AB8">SMS Terms</a></span><span>${v.cityLine} · <a href="tel:+19566829559" style="color: #FFFFFF">(956) 682-9559</a></span>
 </div>
 </div>
 </footer>

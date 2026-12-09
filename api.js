@@ -456,3 +456,21 @@ export async function staffAdmin(action, payload) {
   if (error) { let c = 'NETWORK'; try { c = (await error.context.json()).error || c; } catch (e) {} fail(c); }
   return action === 'list' ? data.staff : data;
 }
+
+// ───────────────────────── CLINICS (admins) ─────────────────────────
+export async function createLocation(row) {
+  if (DEMO) {
+    const all = dLocs().slice(); if (all.some((l) => l.id === row.id)) fail('EXISTS');
+    all.push(Object.assign({ slot_minutes: 30, capacity: 1, booking_days: 14, active: true, sort: all.length + 1 }, row)); localStorage.setItem(DLOC, JSON.stringify(all)); return;
+  }
+  const { error } = await (await sb()).from('locations').insert(row);
+  if (error) fail(/duplicate|unique/i.test(error.message) ? 'EXISTS' : code(error));
+}
+export async function deleteLocation(id) {
+  if (DEMO) {
+    if (dRows().some((a) => a.location_id === id) || jget(DWALK, []).some((w) => w.location_id === id)) fail('IN_USE');
+    localStorage.setItem(DLOC, JSON.stringify(dLocs().filter((l) => l.id !== id))); return;
+  }
+  const { error } = await (await sb()).from('locations').delete().eq('id', id);
+  if (error) fail(/foreign key|violates/i.test(error.message) ? 'IN_USE' : code(error));
+}

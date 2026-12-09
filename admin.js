@@ -355,7 +355,26 @@ function List({ locs, appts, locFilter, search, newIds, open }) {
 function Settings({ locs, reload, toast, isAdmin }) {
   const mk = (l) => ({ capacity: l.capacity, booking_days: l.booking_days, active: l.active, phone: l.phone || '', slot_minutes: l.slot_minutes || 30, hours: JSON.parse(JSON.stringify(l.hours || [[], [], [], [], [], [], []])) });
   const [draft, setDraft] = useState(() => Object.fromEntries(locs.map((l) => [l.id, mk(l)])));
-  const [open, setOpen] = useState(locs[0] && locs[0].id);
+  const [open, setOpen] = useState(locs[0] && locs[0].id), [adding, setAdding] = useState(null), [rmLoc, setRmLoc] = useState(null), [busy, setBusy] = useState(false);
+  useEffect(() => { const miss = locs.filter((l) => !draft[l.id]); if (miss.length) setDraft(Object.assign({}, draft, Object.fromEntries(miss.map((l) => [l.id, mk(l)])))); if (!locs.some((l) => l.id === open) && locs[0]) setOpen(locs[0].id); }, [locs]);
+  const slug = (x) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const createClinic = async () => {
+    const a = adding, id = slug(a.city + '-' + a.area);
+    if (!a.city.trim() || !a.area.trim() || !a.address.trim()) return;
+    setBusy(true);
+    try {
+      const WD = [[480, 1020]];
+      await api.createLocation({ id, city: a.city.trim(), area: a.area.trim(), address: a.address.trim(), phone: a.phone.trim() || null, hours: [[], WD, WD, WD, WD, WD, []], slot_minutes: 30, capacity: 1, booking_days: 14, active: false, sort: Math.max(0, ...locs.map((l) => l.sort || 0)) + 1 });
+      toast(a.city + ' · ' + a.area + ' added. Set its hours, then turn on online bookings.'); setAdding(null); await reload(); setOpen(id);
+    } catch (x) { toast(x.code === 'EXISTS' ? 'A clinic with that name already exists.' : 'Couldn’t add the clinic (admins only).', true); }
+    setBusy(false);
+  };
+  const removeClinic = async (l) => {
+    setBusy(true);
+    try { await api.deleteLocation(l.id); toast(l.city + ' · ' + l.area + ' removed'); setRmLoc(null); await reload(); }
+    catch (x) { toast(x.code === 'IN_USE' ? 'This clinic has appointment history, so it can’t be deleted. Turn off “Accept online bookings” instead. That hides it from the website and kiosk.' : 'Couldn’t remove the clinic.', true); setRmLoc(null); }
+    setBusy(false);
+  };
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const TIMES = []; for (let m = 300; m <= 1380; m += 30) TIMES.push(m);
   const set = (id, k, v) => setDraft(Object.assign({}, draft, { [id]: Object.assign({}, draft[id], { [k]: v }) }));
@@ -372,15 +391,16 @@ function Settings({ locs, reload, toast, isAdmin }) {
   return html`<div>
     <h2 class="d" style="margin:0 0 6px;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Clinic settings</h2>
     <p style="margin:0 0 24px;color:#4A5468;max-width:700px">Hours here control the website’s booking times, the kiosk and the schedule. “Patients per time slot” is how many families can book the same time (roughly, providers seeing patients at once).</p>
-    <div class="pills" style="margin-bottom:16px">${locs.map((l) => html`<button class=${open === l.id ? 'on' : ''} onClick=${() => setOpen(l.id)}>${l.city} · ${l.area}</button>`)}</div>
-    ${locs.filter((l) => l.id === open).map((l) => { const d = draft[l.id]; return html`<div class="set-card" style="max-width:920px">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:16px"><div class="pills">${locs.map((l) => html`<button class=${open === l.id ? 'on' : ''} onClick=${() => setOpen(l.id)}>${l.city} · ${l.area}${l.active ? '' : ' (off)'}</button>`)}</div>
+      ${isAdmin ? html`<button class="btn-primary sm lift" onClick=${() => setAdding({ city: '', area: '', address: '', phone: '' })}><${Icon} d=${I.plus} size=${16} /> Add clinic</button>` : null}</div>
+    ${locs.filter((l) => l.id === open && draft[l.id]).map((l) => { const d = draft[l.id]; return html`<div class="set-card" style="max-width:920px">
       <div class="d" style="font-size:26px;font-weight:800">${l.city} · ${l.area}</div><div style="color:#4A5468;font-size:14px;margin:2px 0 18px">${l.address}</div>
       <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
         <div><label class="lb">Patients per time slot</label><input class="fi" type="number" min="1" max="20" value=${d.capacity} onInput=${(e) => set(l.id, 'capacity', e.target.value)} /></div>
         <div><label class="lb">Book up to (days ahead)</label><input class="fi" type="number" min="1" max="120" value=${d.booking_days} onInput=${(e) => set(l.id, 'booking_days', e.target.value)} /></div>
         <div><label class="lb">Clinic phone</label><input class="fi" value=${d.phone} onInput=${(e) => set(l.id, 'phone', e.target.value)} placeholder=${MAIN_PHONE} /></div>
       </div>
-      <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-weight:600;cursor:pointer"><input type="checkbox" checked=${d.active} onChange=${() => set(l.id, 'active', !d.active)} style="width:20px;height:20px;accent-color:#1B3A7A" /> Accept online bookings at this clinic</label>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-weight:600;cursor:pointer"><input type="checkbox" checked=${d.active} onChange=${() => set(l.id, 'active', !d.active)} style="width:20px;height:20px;accent-color:#1B3A7A" /> Accept online bookings (also shows this clinic on the website and kiosk)</label>
       <div class="list-head" style="margin:26px 0 8px"><div class="section-title" style="margin:0">Opening hours</div><button class="link" onClick=${() => copyWeekdays(l.id)}>Copy Monday to Tue–Fri</button></div>
       <div class="hours">${DAYS.map((name, di) => { const rs = d.hours[di] || []; const isOpen = rs.length > 0; return html`<div class="hrow">
         <label class="hday"><input type="checkbox" checked=${isOpen} onChange=${() => setHours(l.id, di, isOpen ? [] : [[480, 1200]])} /><span>${name}</span></label>
@@ -388,9 +408,23 @@ function Settings({ locs, reload, toast, isAdmin }) {
           ${rs.length === 1 ? html`<button class="link" onClick=${() => setHours(l.id, di, [rs[0], [Math.min(rs[0][1] + 120, 1320), Math.min(rs[0][1] + 300, 1380)]])}>+ second shift (e.g. evening)</button>` : null}</div>` : html`<span class="sub">Closed</span>`}
       </div>`; })}</div>
       <p class="hint">Already-booked appointments aren’t moved when you change hours. Check the Day schedule for anything outside the new hours.</p>
-      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn-primary sm lift" onClick=${() => save(l.id)}>Save ${l.city} · ${l.area}</button><button class="btn-ghost sm" onClick=${() => setDraft(Object.assign({}, draft, { [l.id]: mk(l) }))}>Undo changes</button></div>
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn-primary sm lift" onClick=${() => save(l.id)}>Save ${l.city} · ${l.area}</button><button class="btn-ghost sm" onClick=${() => setDraft(Object.assign({}, draft, { [l.id]: mk(l) }))}>Undo changes</button>${isAdmin ? html`<button class="act danger" style="margin-left:auto" onClick=${() => setRmLoc(l)}>Remove clinic</button>` : null}</div>
     </div>`; })}
     ${api.DEMO ? html`<div class="note-demo" style="margin-top:28px">Demo mode: <button class="link" onClick=${() => { api.resetDemo(); location.reload(); }}>reset demo data</button></div>` : null}
+    ${adding ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setAdding(null)}><div class="modal" style="width:min(600px,100%)" role="dialog" aria-modal="true" aria-label="Add clinic">
+      <div class="modal-head"><div><div class="eyebrow">New location</div><h2 class="d">Add a clinic</h2></div><button class="icon-btn" onClick=${() => setAdding(null)} aria-label="Close"><${Icon} d=${I.x} /></button></div>
+      <div class="modal-body">
+        <div class="grid2"><div><label class="lb">City</label><input class="fi" value=${adding.city} onInput=${(e) => setAdding(Object.assign({}, adding, { city: e.target.value }))} placeholder="McAllen" /></div>
+          <div><label class="lb">Short name (street)</label><input class="fi" value=${adding.area} onInput=${(e) => setAdding(Object.assign({}, adding, { area: e.target.value }))} placeholder="N 10th St" /></div></div>
+        <label class="lb" style="margin-top:14px">Full address</label><input class="fi" value=${adding.address} onInput=${(e) => setAdding(Object.assign({}, adding, { address: e.target.value }))} placeholder="1234 N 10th St, McAllen, TX 78501" />
+        <label class="lb" style="margin-top:14px">Clinic phone (optional)</label><input class="fi" value=${adding.phone} onInput=${(e) => setAdding(Object.assign({}, adding, { phone: e.target.value }))} placeholder=${MAIN_PHONE} />
+        <p class="hint">The new clinic starts with Mon–Fri 8 AM–5 PM hours and online booking <strong>off</strong>. Set its real hours on the next screen, then turn on “Accept online bookings.” Patients see it as “${adding.city || 'City'} · ${adding.area || 'Street'}.”</p>
+      </div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${() => setAdding(null)}>Cancel</button><button class="btn-primary lift" disabled=${busy || !adding.city.trim() || !adding.area.trim() || !adding.address.trim()} onClick=${createClinic}>${busy ? 'Adding…' : 'Add clinic'}</button></div></div></div>` : null}
+    ${rmLoc ? html`<div class="overlay" onClick=${(e) => e.target === e.currentTarget && setRmLoc(null)}><div class="modal" style="width:min(500px,100%)" role="dialog" aria-modal="true" aria-label="Remove clinic">
+      <div class="modal-head"><div><div class="eyebrow">Remove clinic</div><h2 class="d">Remove ${rmLoc.city} · ${rmLoc.area}?</h2></div></div>
+      <div class="modal-body"><p style="margin:0;color:#4A5468">This only works for a clinic with no appointment history (for example, one added by mistake). For a clinic that’s closing, turn off <strong>Accept online bookings</strong> instead; it disappears from the website and kiosk but its records stay.</p></div>
+      <div class="modal-foot"><button class="btn-ghost" onClick=${() => setRmLoc(null)}>Keep</button><button class="act danger solid" style="min-height:50px;padding:0 20px" disabled=${busy} onClick=${() => removeClinic(rmLoc)}>Remove</button></div></div></div>` : null}
   </div>`;
 }
 
@@ -689,7 +723,7 @@ function Portal({ staff, onOut }) {
         : view === 'website' ? html`<${WebsiteContent} toast=${toast} />`
         : view === 'staff' ? html`<${StaffAccounts} toast=${toast} />`
         : view === 'list' ? html`<${List} locs=${locs} appts=${appts} locFilter=${locFilter} search=${search} newIds=${newIds} open=${openAppt} />`
-        : html`<${Settings} locs=${locs} reload=${load} toast=${toast} />`}
+        : html`<${Settings} locs=${locs} reload=${load} toast=${toast} isAdmin=${isAdmin} />`}
     </main>
     ${sel ? html`<${Drawer} sms=${sms} appt=${sel} locs=${locs} appts=${appts} staff=${staff} onClose=${() => setSel(null)} onChanged=${changed} />` : null}
     ${adding ? html`<${ApptForm} locs=${locs} appts=${appts} initial=${adding} staff=${staff} onClose=${() => { setAdding(null); setWalkinFor(null); }}
