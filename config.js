@@ -11,8 +11,8 @@
 //  everything, and the admin login is:
 //      demo@orfanos.test  /  orfanos-demo
 // ─────────────────────────────────────────────────────────────
-export const SUPABASE_URL = 'YOUR_SUPABASE_PROJECT_URL';
-export const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+export const SUPABASE_URL = 'https://conirbcnrmdwarzheeti.supabase.co/rest/v1/';
+export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNvbmlyYmNucm1kd2FyemhlZXRpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3ODU4ODMsImV4cCI6MjExMjM2MTg4M30.5b99L7F9HiRVKzCSsLbruj9gPHI2zoJI0pq1HRWcor0';
 
 // Main office phone shown across the site
 export const MAIN_PHONE = '(956) 682-9559';
