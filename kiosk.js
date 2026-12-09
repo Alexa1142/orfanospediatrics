@@ -82,8 +82,8 @@ class Kiosk extends Component {
     const url = new URLSearchParams(location.search);
     let clinic = url.get('clinic') || '';
     try { if (!clinic) clinic = localStorage.getItem(CLINIC_KEY) || ''; } catch (e) {}
-    if (url.has('setup')) clinic = '';
-    this.state = Object.assign({ clinic, locs: DEFAULT_LOCATIONS, now: new Date(), introKey: 1 }, this.fresh());
+    this.state = Object.assign({ clinic, locs: DEFAULT_LOCATIONS, now: new Date(), introKey: 1, adm: (url.has('setup') || !clinic) ? this.admFresh() : null }, this.fresh());
+    this.taps = [];
     this.last = Date.now();
   }
   fresh(lang) { return { screen: 'attract', lang: lang || 'en', zoom: 1, simple: false, d: {}, err: '', busy: false, hits: [], cur: null, who: '', updated: {}, warn: 0, doneAt: 0, fails: 0, lockUntil: 0, guide: false, pendingSiblings: [] }; }
@@ -95,6 +95,44 @@ class Kiosk extends Component {
     this.applyPrefs();
   }
   componentWillUnmount() { clearInterval(this.tick); }
+
+  // ───── staff-only clinic change: triple-tap the clinic name (top left) ─────
+  admFresh() { return { step: 'login', email: '', pw: '', err: '', busy: false }; }
+  tapClinic(e) {
+    e.stopPropagation(); e.preventDefault();
+    const now = Date.now(); this.taps = this.taps.filter((x) => now - x < 1200).concat(now);
+    if (this.taps.length >= 3) { this.taps = []; this.last = Date.now(); this.setState({ adm: this.admFresh() }); }
+  }
+  setAdm(o) { this.last = Date.now(); this.setState({ adm: Object.assign(this.admFresh(), this.state.adm, o) }); }
+  async admLogin(e) {
+    e.preventDefault(); const a = this.state.adm; if (!a.email.trim() || !a.pw) return;
+    this.setAdm({ busy: true, err: '' });
+    try { await api.signIn(a.email, a.pw); this.setAdm({ step: 'pick', pw: '', busy: false }); }
+    catch (x) { this.setAdm({ busy: false, pw: '', err: x.code === 'BAD_LOGIN' ? 'That email and password don’t match a staff login.' : 'Can’t reach the server. Check the internet connection.' }); }
+  }
+  async admClose(clinicId) {
+    const was = this.state.adm && this.state.adm.step === 'pick';
+    if (clinicId) { try { localStorage.setItem(CLINIC_KEY, clinicId); } catch (e) {} api.kioskEvent(clinicId, 'Kiosk clinic changed by staff'); }
+    if (was) { try { await api.signOut(); } catch (e) {} }   // never leave a staff login on the tablet
+    if (location.search) history.replaceState(null, '', location.pathname);
+    this.setState(Object.assign(clinicId ? { clinic: clinicId } : {}, { adm: null, screen: 'attract', introKey: this.state.introKey + 1 }));
+    this.last = Date.now();
+  }
+  admPanel(first) {
+    const a = this.state.adm || this.admFresh(), cur = this.state.clinic;
+    const body = a.step === 'login'
+      ? html`<form onSubmit=${(e) => this.admLogin(e)} autocomplete="off">
+          <label class="fld"><span>Staff email</span><input type="email" inputmode="email" autocapitalize="off" autocomplete="off" value=${a.email} onInput=${(e) => this.setAdm({ email: e.target.value })} /></label>
+          <label class="fld"><span>Password</span><input type="password" autocomplete="off" value=${a.pw} onInput=${(e) => this.setAdm({ pw: e.target.value })} /></label>
+          ${a.err ? html`<div class="err" role="alert"><${Icon} d=${I.warn} size=${26} /><span>${a.err}</span></div>` : null}
+          <button class="go" type="submit" disabled=${a.busy || !a.email.trim() || !a.pw}>${a.busy ? 'Checking…' : 'Sign in'}</button>
+          ${first ? null : html`<button class="sec" type="button" onClick=${() => this.admClose()}>Cancel</button>`}</form>`
+      : html`<div class="opts">${this.state.locs.map((l) => html`<button class="opt" aria-pressed=${l.id === cur} onClick=${() => this.admClose(l.id)}><span class="tile"><${Icon} d=${I.shield} size=${30} /></span><span class="tx"><b>${l.city} · ${l.area}${l.id === cur ? ' (current)' : ''}</b><span class="ds">${l.address}</span></span><${Icon} d=${I.chev} cls="chev" /></button>`)}</div>
+          ${first ? null : html`<button class="sec" onClick=${() => this.admClose()}>Cancel</button>`}`;
+    const title = a.step === 'login' ? (first ? 'Set up this kiosk' : 'Change kiosk clinic') : 'Which clinic is this tablet in?';
+    const lede = a.step === 'login' ? 'Staff only. Sign in with your staff portal login.' : 'Saved on this tablet only. You’ll be signed out right after.';
+    return html`<${Mark} size=${first ? 72 : 56} /><h1 tabindex="-1" class="d">${title}</h1><p class="lede">${lede}</p>${body}`;
+  }
   componentDidUpdate(pp, ps) {
     if (ps.screen !== this.state.screen) { window.scrollTo(0, 0); const el = document.querySelector('h1, h2'); if (el) el.focus({ preventScroll: true }); }
     if (ps.zoom !== this.state.zoom || ps.simple !== this.state.simple || ps.lang !== this.state.lang) this.applyPrefs();
@@ -118,7 +156,8 @@ class Kiosk extends Component {
   onTick() {
     const s = this.state, now = Date.now(), sc = s.screen;
     if (sc === 'attract') { if (now % 60000 < 1000) this.setState({ introKey: s.introKey + 1 }); this.setState({ now: new Date() }); return; }
-    if (sc === 'setup') return;
+    if (s.adm && s.clinic && now - this.last > 60000) { this.admClose(); return; }
+    if (sc === 'setup' || s.adm) return;
     if (s.guide) return;
     if (['done', 'already', 'wDone'].includes(sc)) { const left = CFG.DONE_END - Math.floor((now - s.doneAt) / 1000); if (left <= 0) this.endSession('done'); else this.setState({ doneLeft: left }); return; }
     if (sc === 'lang' || sc === 'welcome' || sc === 'locked') { if (now - this.last > CFG.WELCOME_IDLE * 1000) this.endSession(); if (sc === 'locked' && now > s.lockUntil) this.setState({ lockTick: now }); return; }
@@ -233,14 +272,13 @@ class Kiosk extends Component {
 
   // ───── screens ─────
   screens = {
-    setup: () => html`<main class="shell center"><div class="setup"><${Mark} size=${72} /><h1 tabindex="-1" class="d">Set up this kiosk</h1><p class="lede">Which clinic is this tablet in? Staff only — this is saved on this device.</p>
-      <div class="opts">${this.state.locs.map((l) => html`<button class="opt" onClick=${() => { try { localStorage.setItem(CLINIC_KEY, l.id); } catch (e) {} history.replaceState(null, '', location.pathname); this.setState({ clinic: l.id, screen: 'attract' }); }}><span class="tile"><${Icon} d=${I.shield} size=${30} /></span><span class="tx"><b>${l.city} · ${l.area}</b><span class="ds">${l.address}</span></span><${Icon} d=${I.chev} cls="chev" /></button>`)}</div></div></main>`,
+    setup: () => html`<main class="shell center"><div class="setup">${this.admPanel(true)}</div></main>`,
 
     attract: () => {
       const s = this.state, L = this.loc();
       const split = (str, start) => str.split('').map((ch, i) => html`<span style=${{ display: 'inline-block', animation: `letter .6s ${(start + i * 0.028).toFixed(3)}s cubic-bezier(.22,1,.36,1) both` }}>${ch === ' ' ? ' ' : ch}</span>`);
       return html`<button class="attract" key=${s.introKey} onClick=${() => this.go('lang')} aria-label="Touch to check in. Toque para registrarse.">
-        <div class="at-top"><span>${L ? L.city + ' · ' + L.area : ''}</span><span>${s.now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></div>
+        <div class="at-top"><span class="clinictap" onClick=${(e) => this.tapClinic(e)}>${L ? L.city + ' · ' + L.area : ''}</span><span>${s.now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></div>
         <svg viewBox="0 0 400 400" class="at-logo" aria-hidden="true">
           <defs><clipPath id="oc"><circle cx="200" cy="200" r="185"></circle></clipPath><filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="-6" dy="10" stdDeviation="9" flood-color="#0B1633" flood-opacity=".3"></feDropShadow></filter></defs>
           <circle class="fb" cx="200" cy="200" r="185" fill="none" stroke="#C8DA2E" stroke-width="3" style="animation: ripple 1.3s .55s cubic-bezier(.2,.7,.3,1) both"></circle>
@@ -363,9 +401,10 @@ class Kiosk extends Component {
       ${this.screens[sc]()}
       ${s.warn ? html`<div class="scrim"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="wt"><h2 id="wt" class="d">${t('Are you still there?')}</h2><p>${t('To protect your privacy, this screen will clear in')} <b>${s.warn}</b> ${t('seconds.')}</p>
         <button class="go" onClick=${() => { this.last = Date.now(); this.setState({ warn: 0 }); }}>${t('I’m still here')}</button><button class="sec" onClick=${() => this.endSession('patient')}>${t('Clear screen now')}</button></div></div>` : null}
+      ${s.adm && s.clinic ? html`<div class="scrim"><div class="dlg wide setup adm" role="dialog" aria-modal="true">${this.admPanel(false)}</div></div>` : null}
       ${s.guide ? html`<div class="scrim"><div class="dlg wide" role="dialog" aria-modal="true" aria-labelledby="gt"><h2 id="gt" class="d">Demo guide</h2><p>Demo data only. To check in, type one of today's patients at this clinic:</p>
         <table class="tbl"><thead><tr><th>Patient</th><th>Date of birth</th><th>Time</th></tr></thead><tbody>${api.demoTodayPatients(s.clinic).map((p) => html`<tr><td>${p.name}${p.arrived ? ' (already in)' : ''}</td><td>${p.dob.slice(5, 7)}/${p.dob.slice(8)}/${p.dob.slice(0, 4)}</td><td>${fmtT(toMin(p.time))}</td></tr>`)}</tbody></table>
-        <p class="small">No one listed? Book a visit for today at this clinic on the website, or switch clinics with <code>?setup</code>. Staff view: <a href="admin.html">admin.html</a></p>
+        <p class="small">No one listed? Book a visit for today at this clinic on the website, or switch clinics by triple-tapping the clinic name at the top left. Staff view: <a href="admin.html">admin.html</a></p>
         <button class="go" onClick=${() => { this.last = Date.now(); this.setState({ guide: false }); }}>Close</button></div></div>` : null}
     </div>`;
   }

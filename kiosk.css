@@ -141,3 +141,6 @@ body.simple .lede,body.simple .opt .ds,body.simple .eyebrow,body.simple .note{di
 .consent{margin:18px 0 0;font-size:.92rem;line-height:1.5;color:#6B7286}
 .check small.consent-in{display:block;margin-top:4px;font-size:.88rem;font-weight:500;color:#6B7286}
 .smsbox{padding:14px 20px;border-radius:16px;background:#F2F7DA;color:#24310A;font-size:1.15rem;margin:0 0 16px}
+.clinictap{padding:14px 18px;margin:-14px -18px;cursor:default;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+.adm{max-height:92vh;overflow:auto}.adm h1{font-size:2.4rem}.adm .opt[aria-pressed=true]{border-color:#1B3A7A}
+.setup form{display:grid;gap:14px;margin-top:12px}.setup .sec{margin-top:6px}
