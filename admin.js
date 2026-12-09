@@ -8,7 +8,9 @@ import { iso, parseIso, addDays, toMin, toTime, fmtT, daySlots, REASONS, reasonN
 
 const STATUS = {
   booked: ['Booked', '#1B3A7A', '#E6EEFA'],
-  checked_in: ['Checked in', '#0B4F8A', '#D8EBFA'],
+  checked_in: ['Checked in · waiting', '#0B4F8A', '#D8EBFA'],
+  room_ready: ['Room ready', '#5B3A00', '#FFF0CC'],
+  with_provider: ['With provider', '#4A2A8A', '#ECE5FB'],
   completed: ['Completed', '#2F5A06', '#E3F3C6'],
   no_show: ['No-show', '#8A1C1C', '#FDECEC'],
   cancelled: ['Cancelled', '#5C5A4E', '#EEECE4']
@@ -19,6 +21,8 @@ const shortDate = (s) => parseIso(s).toLocaleDateString('en-US', { weekday: 'sho
 const fullName = (a, b) => [a, b].filter(Boolean).join(' ');
 const isPatient = (a) => a.source !== 'block';
 const active = (a) => a.status !== 'cancelled';
+const ARRIVED = ['checked_in', 'room_ready', 'with_provider', 'completed'];
+const clock = (ts) => ts ? new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '—';
 
 const Mark = ({ size = 40 }) => html`<svg viewBox="0 0 400 400" width=${size} height=${size} aria-hidden="true"><circle cx="200" cy="200" r="185" fill="#C8DA2E"></circle><path d=${HAND_D} fill="#1B3A7A" transform="translate(92 70) scale(1.25) rotate(-12 100 140)"></path><path d=${HAND_D} fill="#5AA9E6" transform="translate(170 140) scale(.95) rotate(22 100 140) translate(200 0) scale(-1 1)"></path></svg>`;
 const Icon = ({ d, size = 18, stroke = 'currentColor', w = 2 }) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke=${stroke} stroke-width=${w} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}></path></svg>`;
@@ -32,6 +36,7 @@ const I = {
   globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',
   walk: 'M13 4a1 1 0 1 0 2 0 1 1 0 0 0-2 0M7 21l3-4 2 1 1 3M10 17l1-6 3 2 3 1M11 11l-3 1-1 3',
   block: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM4.9 4.9l14.2 14.2', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+  door: 'M3 21h18M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M14 12h.01',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4'
 };
 const srcIcon = (s) => s === 'website' ? I.globe : s === 'phone' ? I.phone : s === 'walk_in' ? I.walk : s === 'block' ? I.block : I.plus;
@@ -100,7 +105,7 @@ function SlotPicker({ locs, appts, form, set, ignoreId }) {
       <span>${fmtT(m)}</span><small>${left <= 0 ? 'Full' : loc.capacity > 1 ? left + ' open' : 'Open'}</small></button>`; })}</div>`;
 }
 
-function ApptForm({ locs, appts, initial, onClose, onSaved, staff }) {
+function ApptForm({ locs, appts, initial, onClose, onSaved, staff, onCreated }) {
   const [f, setF] = useState(emptyForm(initial)); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const set = (p) => { setF((x) => Object.assign({}, x, p)); setErr(''); };
   const inp = (k) => (e) => set({ [k]: e.target.value });
@@ -116,7 +121,8 @@ function ApptForm({ locs, appts, initial, onClose, onSaved, staff }) {
         const pick = slots.slice(start, start + Math.max(1, +f.block_count || 1));
         for (const m of pick) await api.createAppointment(Object.assign({}, base, { appt_time: toTime(m), notes: f.notes || 'Blocked' }), staff.id);
       } else {
-        await api.createAppointment(Object.assign({}, base, { appt_time: f.appt_time, patient_status: f.patient_status, reason: f.reason, notes: f.notes, child_first: f.child_first.trim(), child_last: f.child_last.trim(), child_dob: f.child_dob || null, child_sex: f.child_sex, insurance: f.insurance, member_id: f.member_id, allergies: f.allergies, guardian_first: f.guardian_first.trim(), guardian_last: f.guardian_last.trim(), relationship: f.relationship, phone: f.phone, email: f.email.trim(), preferred_language: f.preferred_language, contact_pref: f.contact_pref, guardian_attested: true }), staff.id);
+        const created = await api.createAppointment(Object.assign({}, base, f.kind === 'walk_in' && f.appt_date === iso(new Date()) ? { status: 'checked_in', arrived_at: new Date().toISOString() } : {}, { appt_time: f.appt_time, patient_status: f.patient_status, reason: f.reason, notes: f.notes, child_first: f.child_first.trim(), child_last: f.child_last.trim(), child_dob: f.child_dob || null, child_sex: f.child_sex, insurance: f.insurance, member_id: f.member_id, allergies: f.allergies, guardian_first: f.guardian_first.trim(), guardian_last: f.guardian_last.trim(), relationship: f.relationship, phone: f.phone, email: f.email.trim(), preferred_language: f.preferred_language, contact_pref: f.contact_pref, guardian_attested: true }), staff.id);
+        if (onCreated) await onCreated(created);
       }
       onSaved(block ? 'Time blocked' : 'Appointment booked for ' + f.child_first.trim());
     } catch (x) { setErr(x.code === 'SLOT_TAKEN' ? 'That time just filled up. Pick another time.' : x.code === 'NOT_ALLOWED' ? 'Your account isn’t allowed to do that.' : 'Couldn’t save. Check your connection and try again.'); setBusy(false); }
@@ -201,7 +207,9 @@ function Drawer({ appt, locs, appts, onClose, onChanged, staff }) {
       </div>
       <div class="drawer-body">
         ${appt.status !== 'cancelled' ? html`<div class="actions">
-          ${!block && appt.status !== 'checked_in' && appt.status !== 'completed' ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'checked_in' }, 'Checked in')}>Check in</button>` : null}
+          ${!block && appt.status === 'booked' ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'checked_in', arrived_at: new Date().toISOString(), kiosk_flags: Array.from(new Set((appt.kiosk_flags || []).concat('Checked in by staff'))) }, 'Checked in')}>Check in</button>` : null}
+          ${!block && appt.status === 'checked_in' ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'room_ready' }, 'Room ready')}>Room ready</button>` : null}
+          ${!block && (appt.status === 'checked_in' || appt.status === 'room_ready') ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'with_provider' }, 'With provider')}>With provider</button>` : null}
           ${!block && appt.status !== 'completed' ? html`<button class="act lime" disabled=${!!busy} onClick=${() => doUpdate({ status: 'completed' }, 'Marked complete')}>Complete</button>` : null}
           ${!block && appt.status === 'booked' ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'no_show' }, 'Marked no-show')}>No-show</button>` : null}
           ${appt.status !== 'booked' && !block ? html`<button class="act" disabled=${!!busy} onClick=${() => doUpdate({ status: 'booked' }, 'Reset to booked')}>Undo</button>` : null}
@@ -217,6 +225,7 @@ function Drawer({ appt, locs, appts, onClose, onChanged, staff }) {
         ${err ? html`<div role="alert" class="alert">${err}</div>` : null}
         ${block ? null : html`
           <div class="section-title">Visit</div>
+          ${appt.arrived_at ? html`<div class="arrived"><strong>Arrived ${clock(appt.arrived_at)}</strong>${(appt.kiosk_flags || []).map((f) => html`<span class="flag">${f}</span>`)}${appt.npp_ack_at ? html`<span class="flag ok">Privacy notice received</span>` : null}</div>` : null}
           <${Row} k="Reason" v=${reasonName(appt.reason)} /><${Row} k="Clinic" v=${loc.address} /><${Row} k="Provider" v="First available" />
           ${appt.notes ? html`<div class="quote">${appt.notes}</div>` : null}
           <div class="section-title">Patient</div>
@@ -231,6 +240,7 @@ function Drawer({ appt, locs, appts, onClose, onChanged, staff }) {
           ${appt.phone ? html`<div class="kv"><span>Phone</span><a href=${'tel:' + appt.phone.replace(/\D/g, '')}><strong>${appt.phone}</strong></a></div>` : null}
           ${appt.email ? html`<div class="kv"><span>Email</span><a href=${'mailto:' + appt.email}><strong>${appt.email}</strong></a></div>` : null}
           <${Row} k="Language" v=${appt.preferred_language === 'es' ? 'Español' : 'English'} /><${Row} k="Contact by" v=${{ text: 'Text', call: 'Call', email: 'Email' }[appt.contact_pref]} />
+          ${appt.emergency_name ? html`<div class="section-title">Emergency contact</div><${Row} k="Name" v=${appt.emergency_name} /><${Row} k="Relationship" v=${appt.emergency_rel} />${appt.emergency_phone ? html`<div class="kv"><span>Phone</span><a href=${'tel:' + appt.emergency_phone.replace(/\D/g, '')}><strong>${appt.emergency_phone}</strong></a></div>` : null}<div class="section-title">Preferences</div>` : null}
           <${Row} k="Text reminders" v=${appt.sms_reminders ? 'Yes' : 'No'} /><${Row} k="Guardian confirmed" v=${appt.guardian_attested ? 'Yes' : ''} />`}
         <div class="section-title">Staff notes</div>
         <textarea class="fi" rows="3" value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Visible to staff only"></textarea>
@@ -343,26 +353,90 @@ function Settings({ locs, reload, toast }) {
   </div>`;
 }
 
+// ─────────────────────────── CHECK-IN DESK ───────────────────────────
+function CheckIns({ locs, appts, walkins, locFilter, open, staff, reload, toast, acceptWalkin }) {
+  const [tab, setTab] = useState('in'), [audit, setAudit] = useState(null), [busy, setBusy] = useState('');
+  const today = iso(new Date()), locName = (id) => { const l = locs.find((x) => x.id === id); return l ? l.city + ' · ' + l.area : id; };
+  const A = appts.filter((a) => a.appt_date === today && isPatient(a) && a.status !== 'cancelled' && (locFilter === 'all' || a.location_id === locFilter));
+  const arrived = A.filter((a) => ARRIVED.includes(a.status) || (a.status === 'no_show' && a.arrived_at)).sort((x, y) => String(x.arrived_at || x.appt_time).localeCompare(String(y.arrived_at || y.appt_time)));
+  const notYet = A.filter((a) => a.status === 'booked').sort((x, y) => x.appt_time.localeCompare(y.appt_time));
+  const W = walkins.filter((w) => w.created_at.slice(0, 10) === today && (locFilter === 'all' || w.location_id === locFilter));
+  const pend = W.filter((w) => w.state === 'pending');
+  const waitingAt = (a) => {
+    if (a.status !== 'checked_in') return '—';
+    const ahead = A.filter((x) => x.location_id === a.location_id && x.status === 'checked_in' && x.arrived_at && x.arrived_at < a.arrived_at).length;
+    const n = 5 + ahead * 10; return 'about ' + n + '–' + (n + 5) + ' min';
+  };
+  useEffect(() => { if (tab === 'log') api.listAudit().then(setAudit).catch(() => setAudit([])); }, [tab, appts, walkins]);
+  const setStatus = async (a, st) => {
+    setBusy(a.id);
+    try { const patch = { status: st }; if (st === 'checked_in' && !a.arrived_at) patch.arrived_at = new Date().toISOString(); await api.updateAppointment(a.id, patch, staff.id); api.staffLog(a.location_id, 'Status changed to ' + (STATUS[st] || [st])[0], a.code); toast('Status updated'); await reload(); }
+    catch (x) { toast('Couldn’t update status', true); }
+    setBusy('');
+  };
+  const deskIn = async (a) => { setBusy(a.id); try { await api.updateAppointment(a.id, { status: 'checked_in', arrived_at: new Date().toISOString(), kiosk_flags: Array.from(new Set((a.kiosk_flags || []).concat('Checked in by staff'))) }, staff.id); api.staffLog(a.location_id, 'Staff checked patient in', a.code); toast('Checked in ' + a.child_first); await reload(); } catch (x) { toast('Couldn’t check in', true); } setBusy(''); };
+  const noShow = async (a) => { setBusy(a.id); try { await api.updateAppointment(a.id, { status: 'no_show' }, staff.id); api.staffLog(a.location_id, 'Marked no-show', a.code); toast('Marked no-show'); await reload(); } catch (x) { toast('Couldn’t update', true); } setBusy(''); };
+  const decline = async (w) => { setBusy('w' + w.id); try { await api.updateWalkin(w.id, { state: 'declined' }, staff.id); api.staffLog(w.location_id, 'Walk-in request declined', w.code); toast('Walk-in declined'); await reload(); } catch (x) { toast('Couldn’t update', true); } setBusy(''); };
+  const stats = [['Scheduled today', A.filter((a) => a.source !== 'walk_in').length], ['Checked in', arrived.filter((a) => a.status !== 'no_show').length], ['Waiting', A.filter((a) => a.status === 'checked_in').length], ['Walk-in requests', pend.length], ['Completed', A.filter((a) => a.status === 'completed').length]];
+  const tabs = [['in', 'Checked in (' + arrived.length + ')'], ['not', 'Not yet arrived (' + notYet.length + ')'], ['walk', 'Walk-in requests (' + pend.length + ')'], ['log', 'Activity log']];
+  const statusOpts = ['checked_in', 'room_ready', 'with_provider', 'completed', 'no_show'];
+  return html`<div>
+    <div class="list-head"><div><h2 class="d" style="margin:0;font-size:clamp(26px,3vw,38px);letter-spacing:-.03em">Today’s check-ins</h2><div class="sub" style="font-size:14px">${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · live from the waiting-room kiosk</div></div>
+      <a class="btn-ghost sm" href="kiosk.html" target="_blank" rel="noopener"><${Icon} d=${I.door} size=${16} /> Open kiosk</a></div>
+    <div class="kpis">${stats.map((k, i) => html`<div class="kpi" style=${{ background: i === 3 && k[1] ? '#C8DA2E' : i === 0 ? '#0B1633' : '#FFFFFF', color: i === 0 ? '#C8DA2E' : '#0B1633' }}><div class="kpi-n d">${k[1]}</div><div class="kpi-l">${k[0]}</div></div>`)}</div>
+    <div class="tabs" role="tablist">${tabs.map((x) => html`<button role="tab" aria-selected=${tab === x[0]} class=${tab === x[0] ? 'on' : ''} onClick=${() => setTab(x[0])}>${x[1]}</button>`)}</div>
+    <div class="table-wrap">
+    ${tab === 'in' ? html`<table class="tbl"><thead><tr><th>Patient</th><th>Clinic</th><th>Appt</th><th>Arrived</th><th>Est. wait</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+      ${arrived.length ? arrived.map((a) => html`<tr onClick=${(e) => { if (!e.target.closest('select')) open(a); }}><td><strong>${fullName(a.child_first, a.child_last)}</strong><div class="sub">${reasonName(a.reason)}${a.child_dob ? ' · ' + ageText(a.child_dob) : ''}</div></td><td>${locName(a.location_id)}</td><td>${fmtT(toMin(a.appt_time))}</td><td>${clock(a.arrived_at)}</td><td class="sub">${waitingAt(a)}</td>
+        <td><select class="fi stsel" value=${a.status} disabled=${busy === a.id} onChange=${(e) => setStatus(a, e.target.value)} aria-label=${'Status for ' + a.child_first}>${statusOpts.map((s) => html`<option value=${s}>${STATUS[s][0]}</option>`)}</select></td>
+        <td>${(a.kiosk_flags || []).length ? (a.kiosk_flags || []).map((f) => html`<span class="flag">${f}</span>`) : html`<span class="sub">—</span>`}</td></tr>`)
+      : html`<tr><td colspan="7" class="emptyrow">No one has checked in yet today.</td></tr>`}</tbody></table>` : null}
+    ${tab === 'not' ? html`<table class="tbl"><thead><tr><th>Patient</th><th>Clinic</th><th>Appt</th><th>Visit</th><th>Guardian</th><th>Actions</th></tr></thead><tbody>
+      ${notYet.length ? notYet.map((a) => html`<tr onClick=${(e) => { if (!e.target.closest('button')) open(a); }}><td><strong>${fullName(a.child_first, a.child_last)}</strong>${a.patient_status === 'new' ? html`<div class="sub">New patient</div>` : null}</td><td>${locName(a.location_id)}</td><td>${fmtT(toMin(a.appt_time))}</td><td>${reasonName(a.reason)}</td><td>${fullName(a.guardian_first, a.guardian_last)}<div class="sub">${a.phone || ''}</div></td>
+        <td style="white-space:nowrap"><button class="act lime" disabled=${busy === a.id} onClick=${() => deskIn(a)}>Check in at desk</button> <button class="act" disabled=${busy === a.id} onClick=${() => noShow(a)}>No-show</button></td></tr>`)
+      : html`<tr><td colspan="6" class="emptyrow">Everyone scheduled today has arrived.</td></tr>`}</tbody></table>` : null}
+    ${tab === 'walk' ? html`<table class="tbl"><thead><tr><th>Patient</th><th>Clinic</th><th>Guardian phone</th><th>Seen here before</th><th>Requested</th><th>Decision</th></tr></thead><tbody>
+      ${W.length ? W.slice().reverse().map((w) => html`<tr class=${w.state === 'pending' ? 'is-new' : ''}><td><strong>${fullName(w.child_first, w.child_last)}</strong><div class="sub">#${w.code}${w.preferred_language === 'es' ? ' · Español' : ''}</div></td><td>${locName(w.location_id)}</td><td><a href=${'tel:' + String(w.phone).replace(/\D/g, '')}>${w.phone}</a></td><td>${w.is_returning ? 'Yes' : 'No, new patient'}</td><td>${clock(w.created_at)}</td>
+        <td style="white-space:nowrap">${w.state === 'pending' ? html`<button class="act lime" disabled=${busy === 'w' + w.id} onClick=${() => acceptWalkin(w)}>Accept & schedule</button> <button class="act" disabled=${busy === 'w' + w.id} onClick=${() => decline(w)}>Decline</button>` : html`<span class=${'flag' + (w.state === 'accepted' ? ' ok' : '')}>${w.state === 'accepted' ? 'Accepted' : 'Declined'}</span>`}</td></tr>`)
+      : html`<tr><td colspan="6" class="emptyrow">No walk-in requests today.</td></tr>`}</tbody></table>
+      <p class="sub" style="padding:0 16px 14px">A walk-in request is not an appointment and does not replace clinical triage.</p>` : null}
+    ${tab === 'log' ? html`<table class="tbl"><thead><tr><th>Time</th><th>Source</th><th>Event</th><th>Reference</th><th>Clinic</th></tr></thead><tbody>
+      ${audit === null ? html`<tr><td colspan="5" class="emptyrow">Loading…</td></tr>` : audit.length ? audit.slice(0, 200).map((e) => html`<tr style="cursor:default"><td>${new Date(e.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td>${e.actor}</td><td>${e.event}</td><td class="sub">${e.ref}</td><td class="sub">${e.location_id ? locName(e.location_id) : '—'}</td></tr>`) : html`<tr><td colspan="5" class="emptyrow">No activity yet.</td></tr>`}</tbody></table>
+      <p class="sub" style="padding:0 16px 14px">The log uses confirmation codes only — never names, birth dates or contact details.</p>` : null}
+    </div></div>`;
+}
+
 // ───────────────────────────── PORTAL ─────────────────────────────
 function Portal({ staff, onOut }) {
   const [locs, setLocs] = useState([]), [appts, setAppts] = useState([]), [loading, setLoading] = useState(true), [loadErr, setLoadErr] = useState('');
   const [view, setView] = useState('schedule'), [date, setDate] = useState(iso(new Date())), [locFilter, setLocFilter] = useState('all'), [search, setSearch] = useState('');
+  const [walkins, setWalkins] = useState([]), [walkinFor, setWalkinFor] = useState(null);
   const [sel, setSel] = useState(null), [adding, setAdding] = useState(null), [toasts, setToasts] = useState([]), [newIds, setNewIds] = useState(new Set()), [live, setLive] = useState(false), [showCancelled, setShowCancelled] = useState(false);
   const toast = useCallback((msg, bad) => { const id = Math.random(); setToasts((t) => t.concat({ id, msg, bad })); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000); }, []);
   const load = useCallback(async () => {
     try {
-      const [l, a] = await Promise.all([api.allLocations(), api.listAppointments(iso(addDays(new Date(), -60)), iso(addDays(new Date(), 180)))]);
-      setLocs(l); setAppts(a); setLoadErr('');
+      const [l, a, w] = await Promise.all([api.allLocations(), api.listAppointments(iso(addDays(new Date(), -60)), iso(addDays(new Date(), 180))), api.listWalkins(iso(addDays(new Date(), -1))).catch(() => [])]);
+      setLocs(l); setAppts(a); setWalkins(w || []); setLoadErr('');
     } catch (x) { setLoadErr(x.code === 'NOT_ALLOWED' ? 'Your account doesn’t have access to appointments.' : 'Couldn’t load appointments. Check your connection.'); }
     setLoading(false);
   }, []);
   useEffect(() => { load(); }, []);
   // live updates
-  const locsRef = useRef(locs); locsRef.current = locs;
+  const locsRef = useRef(locs); locsRef.current = locs; const apptsRef = useRef(appts); apptsRef.current = appts;
   useEffect(() => {
     let unsub = null, alive = true;
     api.subscribe((evt) => {
       if (!evt || !evt.row) return;
+      if (evt.table === 'kiosk_audit') return;
+      if (evt.table === 'walkin_requests') {
+        setWalkins((list) => { const i = list.findIndex((x) => x.id === evt.row.id); if (i >= 0) { const c = list.slice(); c[i] = Object.assign({}, c[i], evt.row); return c; } return list.concat(evt.row); });
+        if (evt.type === 'INSERT') { const l = locsRef.current.find((x) => x.id === evt.row.location_id); toast('New walk-in request · ' + fullName(evt.row.child_first, (evt.row.child_last || '').slice(0, 1) + '.') + (l ? ' · ' + l.city : '')); }
+        return;
+      }
+      if (evt.type === 'UPDATE' && evt.row.status === 'checked_in' && (evt.row.kiosk_flags || []).includes('Checked in at kiosk')) {
+        const prev = apptsRef.current.find((x) => x.id === evt.row.id);
+        if (prev && prev.status === 'booked') { const l = locsRef.current.find((x) => x.id === evt.row.location_id); toast('Checked in at kiosk · ' + fullName(evt.row.child_first || prev.child_first, ((evt.row.child_last || prev.child_last) || '').slice(0, 1) + '.') + (l ? ' · ' + l.city : '')); }
+      }
       setAppts((list) => { const i = list.findIndex((x) => x.id === evt.row.id); if (i >= 0) { const c = list.slice(); c[i] = Object.assign({}, c[i], evt.row); return c; } return list.concat(evt.row); });
       setSel((s) => s && s.id === evt.row.id ? Object.assign({}, s, evt.row) : s);
       if (evt.type === 'INSERT' && evt.row.source === 'website') {
@@ -383,13 +457,14 @@ function Portal({ staff, onOut }) {
   const changed = async (msg) => { toast(msg); await load(); setSel((s) => s && appts.find((x) => x.id === s.id) ? s : s); };
   useEffect(() => { if (sel) { const f = appts.find((x) => x.id === sel.id); if (f && f !== sel) setSel(f); } }, [appts]);
   const todayCount = appts.filter((a) => a.appt_date === iso(new Date()) && active(a) && isPatient(a)).length;
-  const nav = [['schedule', 'Schedule', I.cal], ['list', 'Appointments', I.list], ['settings', 'Clinic settings', I.gear]];
+  const pendingWalkins = walkins.filter((w) => w.state === 'pending' && w.created_at.slice(0, 10) === iso(new Date())).length;
+  const nav = [['schedule', 'Schedule', I.cal], ['checkin', 'Check-in desk', I.door], ['list', 'Appointments', I.list], ['settings', 'Clinic settings', I.gear]];
   return html`
   <div class="shell">
     <aside class="side">
       <div style="display:flex;align-items:center;gap:10px;padding:4px 6px 26px"><${Mark} size=${40} /><div class="d" style="line-height:1"><div style="font-size:18px;font-weight:800">Orfanos</div><div style="font-size:10px;font-weight:700;letter-spacing:.26em;color:#C8DA2E;margin-top:3px">STAFF PORTAL</div></div></div>
       <button class="btn-primary lift" style="width:100%;margin-bottom:22px" onClick=${() => setAdding({ location_id: locFilter !== 'all' ? locFilter : '', appt_date: date })}><${Icon} d=${I.plus} size=${18} /> New appointment</button>
-      <nav class="side-nav">${nav.map((n) => html`<button class=${view === n[0] ? 'on' : ''} onClick=${() => setView(n[0])}><${Icon} d=${n[2]} />${n[1]}${n[0] === 'schedule' && todayCount ? html`<span class="count">${todayCount}</span>` : null}</button>`)}</nav>
+      <nav class="side-nav">${nav.map((n) => html`<button class=${view === n[0] ? 'on' : ''} onClick=${() => setView(n[0])}><${Icon} d=${n[2]} />${n[1]}${n[0] === 'schedule' && todayCount ? html`<span class="count">${todayCount}</span>` : null}${n[0] === 'checkin' && pendingWalkins ? html`<span class="count alert">${pendingWalkins}</span>` : null}</button>`)}</nav>
       <div style="margin-top:auto">
         <div class="live"><span class=${'dot' + (live ? ' on' : '')}></span>${live ? 'Live updates on' : 'Connecting…'}</div>
         <div class="me"><div class="avatar d">${(staff.name || staff.email || '?').slice(0, 1).toUpperCase()}</div><div style="min-width:0"><div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${staff.name || 'Staff'}</div><div style="font-size:12px;color:#8C9AB8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${staff.email}</div></div>
@@ -407,11 +482,14 @@ function Portal({ staff, onOut }) {
       </div>
       ${loading ? html`<div class="empty">Loading appointments…</div>` : loadErr ? html`<div class="alert">${loadErr}</div>`
         : view === 'schedule' ? html`<${Schedule} locs=${locs} appts=${appts} date=${date} setDate=${setDate} locFilter=${locFilter} newIds=${newIds} open=${openAppt} add=${(p) => setAdding(p)} showCancelled=${showCancelled} />`
+        : view === 'checkin' ? html`<${CheckIns} locs=${locs} appts=${appts} walkins=${walkins} locFilter=${locFilter} open=${openAppt} staff=${staff} reload=${load} toast=${toast} acceptWalkin=${(w) => { setWalkinFor(w); setAdding({ kind: 'walk_in', location_id: w.location_id, appt_date: iso(new Date()), child_first: w.child_first, child_last: w.child_last, phone: w.phone, patient_status: w.is_returning ? 'returning' : 'new', reason: 'sick', preferred_language: w.preferred_language || 'en', staff_notes: 'From kiosk walk-in #' + w.code }); }} />`
         : view === 'list' ? html`<${List} locs=${locs} appts=${appts} locFilter=${locFilter} search=${search} newIds=${newIds} open=${openAppt} />`
         : html`<${Settings} locs=${locs} reload=${load} toast=${toast} />`}
     </main>
     ${sel ? html`<${Drawer} appt=${sel} locs=${locs} appts=${appts} staff=${staff} onClose=${() => setSel(null)} onChanged=${changed} />` : null}
-    ${adding ? html`<${ApptForm} locs=${locs} appts=${appts} initial=${adding} staff=${staff} onClose=${() => setAdding(null)} onSaved=${(m) => { setAdding(null); changed(m); }} />` : null}
+    ${adding ? html`<${ApptForm} locs=${locs} appts=${appts} initial=${adding} staff=${staff} onClose=${() => { setAdding(null); setWalkinFor(null); }}
+      onCreated=${walkinFor ? async (row) => { await api.updateWalkin(walkinFor.id, Object.assign({ state: 'accepted' }, row && row.id ? { appointment_id: row.id } : {}), staff.id); api.staffLog(walkinFor.location_id, 'Walk-in request accepted', walkinFor.code); } : null}
+      onSaved=${(m) => { setAdding(null); setWalkinFor(null); changed(m); }} />` : null}
     <div class="toasts" aria-live="polite">${toasts.map((t) => html`<div class=${'toast' + (t.bad ? ' bad' : '')}>${t.msg}</div>`)}</div>
   </div>`;
 }

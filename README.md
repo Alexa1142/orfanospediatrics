@@ -106,3 +106,15 @@ where id = 'pharr';
 - Trenton Rd has two Google listings with different hours (8 AM–8 PM vs 8 AM–3 AM). The site uses 8–8.
 - Whether each clinic has its own phone number.
 - How many patients each clinic can see per time slot.
+
+---
+
+## Waiting-room check-in kiosk (`kiosk.html`)
+
+1. Supabase → SQL Editor → New query → paste **`supabase/kiosk.sql`** → Run (after `schema.sql`).
+2. On the tablet, open `yoursite/kiosk.html` and pick the clinic it sits in (saved on that tablet only). To change it later, open `kiosk.html?setup`. You can also link straight to one clinic: `kiosk.html?clinic=trenton` (`fm2812`, `mission`, `pharr`).
+3. iPad: Share → **Add to Home Screen**, open it from there, then turn on **Guided Access** (Settings → Accessibility) so patients can't leave the app.
+
+Families with an appointment find it with the patient's last name + date of birth (today, at this clinic only). They confirm, review contact / emergency contact / insurance, accept the privacy notice and check in. It shows up live on **Check-in desk** in the staff portal. Walk-ins send a request that staff accept (and schedule) or decline.
+
+Privacy: the kiosk keeps nothing about patients on the tablet. Contact details are masked, every change re-checks the name + birth date, the screen clears after 60 s idle and 20 s after finishing, lookups lock after 3 misses, and the activity log never stores names.

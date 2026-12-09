@@ -193,8 +193,121 @@ export async function subscribe(cb) {
     return () => bc && bc.removeEventListener('message', h);
   }
   const c = await sb();
-  const ch = c.channel('appointments-live').on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, (p) => cb({ type: p.eventType, row: p.new })).subscribe();
+  const ch = c.channel('appointments-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, (p) => cb({ table: 'appointments', type: p.eventType, row: p.new }))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'walkin_requests' }, (p) => cb({ table: 'walkin_requests', type: p.eventType, row: p.new }))
+    .subscribe();
   return () => c.removeChannel(ch);
 }
-export function resetDemo() { localStorage.removeItem(DKEY); localStorage.removeItem(DLOC); }
+export function resetDemo() { localStorage.removeItem(DKEY); localStorage.removeItem(DLOC); localStorage.removeItem(DWALK); localStorage.removeItem(DAUDIT); }
 export { parseIso };
+
+// ───────────────────────── KIOSK (public, no login) ─────────────────────────
+const DWALK = 'orfanos_demo_walkins_v1', DAUDIT = 'orfanos_demo_audit_v1';
+const jget = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+export const normName = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+function dLog(loc, actor, event, ref) {
+  const a = jget(DAUDIT, []); a.unshift({ id: Date.now() + Math.random(), at: new Date().toISOString(), location_id: loc, actor, event, ref: ref || '—' });
+  localStorage.setItem(DAUDIT, JSON.stringify(a.slice(0, 300))); if (bc) bc.postMessage({ table: 'kiosk_audit', type: 'INSERT', row: a[0] });
+}
+const todayIso = () => iso(new Date());
+const maskRow = (a) => ({ id: a.id, code: a.code, child_first: a.child_first, appt_time: a.appt_time, reason: a.reason, status: a.status, patient_status: a.patient_status,
+  phone_last4: String(a.phone || '').replace(/\D/g, '').slice(-4), email_masked: a.email && a.email.includes('@') ? a.email[0] + '•••@' + a.email.split('@')[1] : '',
+  emergency_name: a.emergency_name ? a.emergency_name.split(' ')[0] + ' ' + ((a.emergency_name.split(' ')[1] || ' ')[0]) + '.' : '', emergency_rel: a.emergency_rel || '',
+  insurance: a.insurance || '', member_last4: String(a.member_id || '').slice(-4), arrived: ['checked_in', 'room_ready', 'with_provider', 'completed'].includes(a.status) });
+function dVerify(id, last, dob) {
+  const rows = dRows(), i = rows.findIndex((a) => a.id === id && a.appt_date === todayIso() && a.source !== 'block' && a.status !== 'cancelled' && normName(a.child_last) === normName(last) && a.child_dob === dob);
+  if (i < 0) fail('NOT_FOUND'); return { rows, i };
+}
+const addFlag = (a, f) => { a.kiosk_flags = Array.from(new Set((a.kiosk_flags || []).concat(f))); };
+
+export async function kioskFind(locId, last, dob) {
+  if (DEMO) {
+    await delay(500);
+    const fails = jget(DAUDIT, []).filter((e) => e.location_id === locId && e.event === 'Appointment lookup failed' && Date.now() - new Date(e.at) < 300e3).length;
+    if (fails >= 12) fail('LOCKED');
+    const hits = dRows().filter((a) => a.location_id === locId && a.appt_date === todayIso() && a.source !== 'block' && !['cancelled', 'no_show'].includes(a.status) && normName(a.child_last) === normName(last) && a.child_dob === dob)
+      .sort((x, y) => x.appt_time.localeCompare(y.appt_time)).map(maskRow);
+    dLog(locId, 'Kiosk', hits.length ? 'Appointment found and verified' : 'Appointment lookup failed');
+    return hits;
+  }
+  const { data, error } = await (await sb()).rpc('kiosk_find', { p_location: locId, p_last: last, p_dob: dob });
+  if (error) fail(String(error.message).includes('LOCKED') ? 'LOCKED' : code(error));
+  return data || [];
+}
+export async function kioskUpdate(id, last, dob, patch) {
+  if (DEMO) {
+    await delay(350);
+    const { rows, i } = dVerify(id, last, dob), a = rows[i];
+    if (patch.phone || patch.email) { if (patch.phone) a.phone = patch.phone; if (patch.email) a.email = patch.email; addFlag(a, 'Contact info updated'); dLog(a.location_id, 'Kiosk', 'Family updated contact information', a.code); }
+    if (patch.emergency_name) { a.emergency_name = patch.emergency_name; a.emergency_rel = patch.emergency_rel; a.emergency_phone = patch.emergency_phone; addFlag(a, 'Emergency contact updated'); dLog(a.location_id, 'Kiosk', 'Family updated emergency contact', a.code); }
+    dSave(rows, { table: 'appointments', type: 'UPDATE', row: a }); return;
+  }
+  const { error } = await (await sb()).rpc('kiosk_update', { p_id: id, p_last: last, p_dob: dob, p: patch });
+  if (error) fail(code(error));
+}
+export async function kioskCheckIn(id, last, dob, ack) {
+  if (DEMO) {
+    await delay(600);
+    const { rows, i } = dVerify(id, last, dob), a = rows[i];
+    if (a.status !== 'booked') { dLog(a.location_id, 'Kiosk', 'Repeat check-in attempt', a.code); return 'ALREADY'; }
+    a.status = 'checked_in'; a.arrived_at = new Date().toISOString(); a.npp_ack_at = a.arrived_at; addFlag(a, 'Checked in at kiosk');
+    dSave(rows, { table: 'appointments', type: 'UPDATE', row: a }); dLog(a.location_id, 'Kiosk', 'Patient checked in', a.code); return 'OK';
+  }
+  const { data, error } = await (await sb()).rpc('kiosk_check_in', { p_id: id, p_last: last, p_dob: dob, p_ack: !!ack });
+  if (error) fail(code(error));
+  return data;
+}
+export async function kioskWalkin(p) {
+  if (DEMO) {
+    await delay(600);
+    const w = Object.assign({ id: Date.now(), code: 'W-' + Math.random().toString(36).slice(2, 7).toUpperCase(), created_at: new Date().toISOString(), state: 'pending', npp_ack: true }, p, { is_returning: !!p.returning });
+    delete w.returning; const all = jget(DWALK, []); all.push(w); localStorage.setItem(DWALK, JSON.stringify(all));
+    if (bc) bc.postMessage({ table: 'walkin_requests', type: 'INSERT', row: w }); dLog(p.location_id, 'Kiosk', 'Walk-in request submitted', w.code); return w.code;
+  }
+  const { data, error } = await (await sb()).rpc('kiosk_walkin', { p: p });
+  if (error) fail(String(error.message).includes('LOCKED') ? 'LOCKED' : code(error));
+  return data;
+}
+export async function kioskEvent(locId, event) {
+  try {
+    if (DEMO) { dLog(locId, 'Kiosk', event); return; }
+    await (await sb()).rpc('kiosk_event', { p_location: locId, p_event: event });
+  } catch (e) {}
+}
+// demo-only helper for the kiosk "Demo guide"
+export function demoTodayPatients(locId) {
+  if (!DEMO) return [];
+  return dRows().filter((a) => a.appt_date === todayIso() && a.location_id === locId && a.source !== 'block' && a.status !== 'cancelled' && a.child_dob)
+    .map((a) => ({ name: a.child_first + ' ' + a.child_last, dob: a.child_dob, time: a.appt_time, arrived: a.status !== 'booked' }));
+}
+
+// ───────────────────────── STAFF: check-in desk ─────────────────────────
+export async function listWalkins(fromIso) {
+  if (DEMO) return jget(DWALK, []).filter((w) => w.created_at.slice(0, 10) >= fromIso);
+  const { data, error } = await (await sb()).from('walkin_requests').select('*').gte('created_at', fromIso + 'T00:00:00').order('created_at');
+  if (error) fail(code(error));
+  return data;
+}
+export async function updateWalkin(id, patch, staffId) {
+  const full = Object.assign({}, patch, { handled_by: staffId === 'demo' ? null : staffId, handled_at: new Date().toISOString() });
+  if (DEMO) {
+    const all = jget(DWALK, []), w = all.find((x) => x.id === id); Object.assign(w, full); localStorage.setItem(DWALK, JSON.stringify(all));
+    if (bc) bc.postMessage({ table: 'walkin_requests', type: 'UPDATE', row: w }); return w;
+  }
+  const { data, error } = await (await sb()).from('walkin_requests').update(full).eq('id', id).select().single();
+  if (error) fail(code(error));
+  return data;
+}
+export async function listAudit() {
+  if (DEMO) return jget(DAUDIT, []);
+  const { data, error } = await (await sb()).from('kiosk_audit').select('*').order('at', { ascending: false }).limit(300);
+  if (error) fail(code(error));
+  return data;
+}
+export async function staffLog(locId, event, ref) {
+  try {
+    if (DEMO) { dLog(locId, 'Staff', event, ref); return; }
+    await (await sb()).from('kiosk_audit').insert({ location_id: locId, actor: 'Staff', event: event, ref: ref || '—' });
+  } catch (e) {}
+}

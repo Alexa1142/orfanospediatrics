@@ -135,3 +135,14 @@ code{background:#EEF4C8;padding:2px 6px;border-radius:6px;font-size:13px}
 .toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:80}
 .toast{background:#0B1633;color:#fff;padding:14px 18px;border-radius:14px;font-size:14px;font-weight:600;box-shadow:0 16px 40px rgba(11,22,51,.3);animation:popin .35s cubic-bezier(.22,1,.36,1) both;max-width:380px;border:1px solid rgba(200,218,46,.4)}
 .toast.bad{background:#8A1C1C}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.tabs button{min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid #D9D5C5;background:#fff;color:#0B1633;font:600 14px 'Inter',sans-serif;cursor:pointer}
+.tabs button.on{background:#0B1633;border-color:#0B1633;color:#fff}
+.flag{display:inline-block;margin:2px 4px 2px 0;padding:4px 9px;border-radius:999px;background:#EEF4C8;color:#3D4A0A;font-size:12px;font-weight:700;white-space:nowrap}
+.flag.ok{background:#E3F3C6;color:#2F5A06}
+.stsel{min-height:40px!important;padding:6px 10px!important;font-size:14px!important;width:auto!important}
+.emptyrow{text-align:center;padding:48px!important;color:#4A5468;cursor:default}
+.count.alert{background:#FFB020}
+.arrived{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:20px;padding:12px 14px;border-radius:14px;background:#F2F7DA}
+.arrived strong{margin-right:6px}
+a.btn-ghost{text-decoration:none}
